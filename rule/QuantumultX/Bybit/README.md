@@ -2,7 +2,7 @@
 
 ## 1. 规则用途
 
-本规则用于在 Quantumult X 的规则分流模式中匹配 Bybit 自有或主要由 Bybit 使用的业务域名。主规则当前为 <!-- BYBIT_COUNTS_START -->17 条（HOST 2，HOST-SUFFIX 15，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->，当前更新时间为 <!-- BYBIT_UPDATED_START -->2026-07-27 21:17:48 UTC<!-- BYBIT_UPDATED_END -->。
+本规则用于在 Quantumult X 的规则分流模式中匹配 Bybit 自有或主要由 Bybit 使用的业务域名。主规则当前为 <!-- BYBIT_COUNTS_START -->21 条（HOST 2，HOST-SUFFIX 19，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->，当前更新时间为 <!-- BYBIT_UPDATED_START -->2026-12-07 13:35:06 UTC<!-- BYBIT_UPDATED_END -->。
 
 ## 2. 支持范围
 
@@ -24,9 +24,9 @@
 
 ## 4. 当前更新时间与数量
 
-时间：<!-- BYBIT_UPDATED_START -->2026-07-27 21:17:48 UTC<!-- BYBIT_UPDATED_END -->
+时间：<!-- BYBIT_UPDATED_START -->2026-12-07 13:35:06 UTC<!-- BYBIT_UPDATED_END -->
 
-数量：<!-- BYBIT_COUNTS_START -->17 条（HOST 2，HOST-SUFFIX 15，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->
+数量：<!-- BYBIT_COUNTS_START -->21 条（HOST 2，HOST-SUFFIX 19，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->
 
 可选地区规则另有 12 条（HOST 4，HOST-SUFFIX 8）。
 

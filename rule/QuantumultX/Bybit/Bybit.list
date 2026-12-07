@@ -2,12 +2,12 @@
 # AUTHOR: bluelittlerain
 # REPO: https://github.com/bluelittlerain/quantumultx-app-rules
 # SOURCE: Bybit official documentation, MetaCubeX/meta-rules-dat
-# UPDATED: 2026-07-27 21:17:48 UTC
+# UPDATED: 2026-12-07 13:35:06 UTC
 # HOST: 2
-# HOST-SUFFIX: 15
+# HOST-SUFFIX: 19
 # IP-CIDR: 0
 # IP6-CIDR: 0
-# TOTAL: 17
+# TOTAL: 21
 HOST,bybit-exchange.github.io,Bybit
 HOST,bybit.ada.support,Bybit
 HOST-SUFFIX,byabcde.com,Bybit
@@ -19,9 +19,13 @@ HOST-SUFFIX,bybit-global.com,Bybit
 HOST-SUFFIX,bybit.biz,Bybit
 HOST-SUFFIX,bybit.cloud,Bybit
 HOST-SUFFIX,bybit.com,Bybit
+HOST-SUFFIX,bybit.org,Bybit
 HOST-SUFFIX,bybitglobal.com,Bybit
 HOST-SUFFIX,bycbe.com,Bybit
 HOST-SUFFIX,bycsi.com,Bybit
 HOST-SUFFIX,byd3c3.com,Bybit
 HOST-SUFFIX,bymj.io,Bybit
 HOST-SUFFIX,bytick.com,Bybit
+HOST-SUFFIX,ffbbbdc6d3c353211fe2ba39c9f744cd.com,Bybit
+HOST-SUFFIX,ffe390afd658c19dcbf707e0597b846d.de,Bybit
+HOST-SUFFIX,wsot2022.com,Bybit

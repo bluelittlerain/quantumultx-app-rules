@@ -29,7 +29,7 @@
 
 - 目录：[rule/QuantumultX/Bybit/](rule/QuantumultX/Bybit/)
 - 用途：Bybit 官方服务相关域名分流。
-- 主规则：[Bybit.list](https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/Bybit/Bybit.list)（<!-- BYBIT_COUNTS_START -->17 条（HOST 2，HOST-SUFFIX 15，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->）
+- 主规则：[Bybit.list](https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/Bybit/Bybit.list)（<!-- BYBIT_COUNTS_START -->21 条（HOST 2，HOST-SUFFIX 19，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->）
 - 可选地区规则：[Bybit-Regional.list](https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/Bybit/Bybit-Regional.list)
 - 说明：[Bybit README](rule/QuantumultX/Bybit/README.md)
 
