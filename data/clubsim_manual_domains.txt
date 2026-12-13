@@ -1,4 +1,10 @@
 # 类型,域名,范围,来源说明
-# 只收录已经由公开官方来源确认、误匹配风险较低的储值卡 App 业务域名。
+# prepaid-app：已经由公开官方来源确认、误匹配风险较低的储值卡 App 业务域名。
+# network：可选 eSIM/ePDG 运营商网络服务（多社区来源交叉佐证），独立生成 ClubSim-Network.list。
 HOST,clubsim.page.link,prepaid-app,Club Sim official app-link reference in the current official web script
 HOST-SUFFIX,clubsim.com.hk,prepaid-app,Club Sim official website and same-origin account service APIs
+HOST,csl.prod.ondemandconnectivity.com,network,Three reviewed current community rules corroborate this exact eSIM provisioning host
+HOST,epdg.epc.mnc000.mcc454.pub.3gppnetwork.org,network,Three reviewed current community rules corroborate this exact CSL/HKT ePDG host
+HOST,hhk.prod.ondemandconnectivity.com,network,Three reviewed current community rules corroborate this exact eSIM provisioning host
+HOST,ss.epdg.epc.geo.mnc000.mcc454.pub.3gppnetwork.org,network,Three reviewed current community rules corroborate this exact ePDG service-selection host
+HOST,ss.epdg.epc.mnc000.mcc454.pub.3gppnetwork.org,network,Three reviewed current community rules corroborate this exact ePDG service-selection host

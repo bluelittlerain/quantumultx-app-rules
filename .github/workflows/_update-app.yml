@@ -1,0 +1,98 @@
+name: Reusable app rule update
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        required: true
+        type: string
+      app_dir:
+        required: true
+        type: string
+      test_pattern:
+        required: true
+        type: string
+      update_script:
+        required: true
+        type: string
+      validate_script:
+        required: true
+        type: string
+      stage_files:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Run unit tests
+        env:
+          TEST_PATTERN: ${{ inputs.test_pattern }}
+        run: |
+          python -m unittest discover -s tests -p "test_shared_utils.py" -v
+          python -m unittest discover -s tests -p "test_root_readme_app_order.py" -v
+          python -m unittest discover -s tests -p "$TEST_PATTERN" -v
+
+      - name: Update approved rules
+        env:
+          UPDATE_SCRIPT: ${{ inputs.update_script }}
+        run: python "$UPDATE_SCRIPT" --verbose
+
+      - name: Validate generated files
+        env:
+          VALIDATE_SCRIPT: ${{ inputs.validate_script }}
+        run: python "$VALIDATE_SCRIPT"
+
+      - name: Commit and safely push real changes
+        shell: bash
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          APP_DIR: ${{ inputs.app_dir }}
+          STAGE_FILES: ${{ inputs.stage_files }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          unexpected="$(git diff --name-only -- rule/QuantumultX | grep -v "^rule/QuantumultX/${APP_DIR}/" || true)"
+          if [[ -n "$unexpected" ]]; then
+            echo "Unexpected changes outside ${APP_NAME}:" >&2
+            echo "$unexpected" >&2
+            exit 1
+          fi
+
+          read -r -a files <<< "$STAGE_FILES"
+          if git diff --quiet -- "${files[@]}"; then
+            echo "No approved ${APP_NAME} rule changes."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "${files[@]}"
+
+          if git diff --cached --quiet; then
+            echo "No generated ${APP_NAME} files to commit."
+            exit 0
+          fi
+
+          git commit -m "chore: update ${APP_NAME} QuantumultX rules"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "$DEFAULT_BRANCH" && \
+              git push origin "HEAD:$DEFAULT_BRANCH"; then
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 5))
+          done
+          echo "Unable to safely push after three attempts." >&2
+          exit 1

@@ -31,15 +31,15 @@ Quantumult X 常规分流按照请求的目标域名和 IP 匹配，并不是真
 
 ## 当前更新时间与数量
 
-- 主规则：<!-- BINANCE_MAIN_COUNTS_START -->13 条（HOST 2，HOST-SUFFIX 11，IP-CIDR 0，IP6-CIDR 0）<!-- BINANCE_MAIN_COUNTS_END -->；<!-- BINANCE_MAIN_UPDATED_START -->2026-07-29 04:58:19 UTC<!-- BINANCE_MAIN_UPDATED_END -->
-- Ecosystem：<!-- BINANCE_ECOSYSTEM_COUNTS_START -->4 条（HOST 0，HOST-SUFFIX 4，IP-CIDR 0，IP6-CIDR 0）<!-- BINANCE_ECOSYSTEM_COUNTS_END -->；<!-- BINANCE_ECOSYSTEM_UPDATED_START -->2026-07-29 04:58:19 UTC<!-- BINANCE_ECOSYSTEM_UPDATED_END -->
-- Regional：<!-- BINANCE_REGIONAL_COUNTS_START -->1 条（HOST 0，HOST-SUFFIX 1，IP-CIDR 0，IP6-CIDR 0）<!-- BINANCE_REGIONAL_COUNTS_END -->；<!-- BINANCE_REGIONAL_UPDATED_START -->2026-07-29 04:58:19 UTC<!-- BINANCE_REGIONAL_UPDATED_END -->
+- 主规则：<!-- BINANCE_MAIN_COUNTS_START -->11 条（HOST 0，HOST-SUFFIX 11）<!-- BINANCE_MAIN_COUNTS_END -->；<!-- BINANCE_MAIN_UPDATED_START -->2026-12-12 17:40:46 UTC<!-- BINANCE_MAIN_UPDATED_END -->
+- Ecosystem：<!-- BINANCE_ECOSYSTEM_COUNTS_START -->4 条（HOST 0，HOST-SUFFIX 4）<!-- BINANCE_ECOSYSTEM_COUNTS_END -->；<!-- BINANCE_ECOSYSTEM_UPDATED_START -->2026-07-29 04:58:19 UTC<!-- BINANCE_ECOSYSTEM_UPDATED_END -->
+- Regional：<!-- BINANCE_REGIONAL_COUNTS_START -->1 条（HOST 0，HOST-SUFFIX 1）<!-- BINANCE_REGIONAL_COUNTS_END -->；<!-- BINANCE_REGIONAL_UPDATED_START -->2026-07-29 04:58:19 UTC<!-- BINANCE_REGIONAL_UPDATED_END -->
 
 ## 已确认域名摘要
 
 主规则包含 `binance.com`、`binance.cloud`、`binance.me`、`binance.vision`、`binanceapi.com`、`binancecnt.com`、`bnbstatic.com`、`bntrace.com`、`bsappapi.com`、`bsappapi.cc` 与 `bscdnweb.com`。
 
-AppsFlyer 只收录当前 v2fly 与 MetaCubeX 同时维护的两个 Binance 专用精确主机。不会整体加入 `appsflyer.com` 或 `appsflyersdk.com`。
+AppsFlyer 归因与统计主机（包括 `appsflyer.com`、`appsflyersdk.com` 及其应用专属子域 `zftksc.*.appsflyersdk.com`）已从核心交易规则中排除，以与“不收录广告、统计”的原则保持一致。
 
 ## 候选、历史与排除说明
 
@@ -97,7 +97,7 @@ python3 scripts/validate_binance_rules.py
 
 ## 更新脚本与 GitHub Actions
 
-`scripts/update_binance_quantumultx.py` 下载三个当前公开上游，验证响应与数量，只用人工批准文件生成正式规则。支持 `--check`、`--dry-run` 和 `--verbose`；网络失败、HTML、空响应或数量异常时不会覆盖文件。
+`scripts/update_binance_quantumultx.py` 直接由人工批准文件 `data/binance_manual_domains.txt` 与排除文件 `data/binance_excluded_domains.txt` 确定性生成正式规则并同步文档统计。支持 `--check`、`--dry-run` 和 `--verbose`；批准数据异常或数量骤降时不会覆盖文件。
 
 `.github/workflows/update-binance-quantumultx.yml` 每周运行，也支持手动触发。测试、更新和验证全部成功且文件真实变化时才提交。
 

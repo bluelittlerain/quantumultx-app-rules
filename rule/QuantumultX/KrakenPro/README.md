@@ -32,7 +32,7 @@ DNS、TLS、CNAME、HTTP 可达性或相同 IP 只作为辅助证据。Cloudflar
 
 ## 当前更新时间与数量
 
-- 主规则：<!-- KRAKENPRO_MAIN_COUNTS_START -->3 条（HOST 0，HOST-SUFFIX 3，IP-CIDR 0，IP6-CIDR 0）<!-- KRAKENPRO_MAIN_COUNTS_END -->；<!-- KRAKENPRO_MAIN_UPDATED_START -->2026-07-31 15:48:14 UTC<!-- KRAKENPRO_MAIN_UPDATED_END -->
+- 主规则：<!-- KRAKENPRO_MAIN_COUNTS_START -->3 条（HOST 0，HOST-SUFFIX 3）<!-- KRAKENPRO_MAIN_COUNTS_END -->；<!-- KRAKENPRO_MAIN_UPDATED_START -->2026-07-31 15:48:14 UTC<!-- KRAKENPRO_MAIN_UPDATED_END -->
 
 ## 已确认域名摘要
 
@@ -105,7 +105,7 @@ python3 scripts/validate_krakenpro_rules.py
 
 ## 更新脚本与 GitHub Actions
 
-`scripts/update_krakenpro_quantumultx.py` 获取两个 Kraken 专用公开上游，验证网络响应、内容类型和数量，再以人工批准文件生成正式规则。上游新增域名只进入审查流程，不会自动进入正式规则；网络失败、HTML、空响应或数量异常下降时不会覆盖现有文件。写入采用原子替换，只有规则正文变化才更新时间。
+`scripts/update_krakenpro_quantumultx.py` 直接以人工批准文件 `data/krakenpro_manual_domains.txt` 与排除文件 `data/krakenpro_excluded_domains.txt` 确定性生成正式规则。上游新增域名只进入人工审查流程，不会自动进入正式规则；批准数据异常或数量骤降时不会覆盖现有文件。写入采用原子替换，只有规则正文变化才更新时间。
 
 `.github/workflows/update-krakenpro-quantumultx.yml` 每周以 UTC 定时运行，也支持手动触发。只有 Kraken Pro 测试、更新与验证全部成功且生成文件真实变化时才提交，并且工作流只暂存 Kraken Pro 生成文件和根 README 的统计标记。
 

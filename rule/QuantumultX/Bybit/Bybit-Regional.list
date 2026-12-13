@@ -1,4 +1,5 @@
 # NAME: Bybit Regional
+# DESCRIPTION: Optional independent Bybit regional service domain rules
 # AUTHOR: bluelittlerain
 # REPO: https://github.com/bluelittlerain/quantumultx-app-rules
 # SOURCE: Bybit official V5 API and WebSocket documentation

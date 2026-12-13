@@ -9,12 +9,6 @@ from quantumultx_rule_utils import AppConfig, OutputSpec, run_update_cli
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = AppConfig(
     policy="Binance",
-    upstream_urls=(
-        "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/binance",
-        "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/binance.yaml",
-        "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/QuantumultX/Binance/Binance.list",
-    ),
-    minimum_upstream_rules=20,
     manual_relative="data/binance_manual_domains.txt",
     excluded_relative="data/binance_excluded_domains.txt",
     candidates_relative="data/binance_candidates.tsv",
@@ -54,7 +48,12 @@ CONFIG = AppConfig(
             updated_marker="BINANCE_REGIONAL_UPDATED",
         ),
     ),
-    user_agent_component="binance-updater",
+    service_files=(
+        "scripts/update_binance_quantumultx.py",
+        "scripts/validate_binance_rules.py",
+        "tests/test_binance_rules.py",
+        ".github/workflows/update-binance-quantumultx.yml",
+    ),
 )
 
 

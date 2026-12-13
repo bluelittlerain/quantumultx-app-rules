@@ -2,7 +2,7 @@
 
 ## 1. 规则用途
 
-本规则用于在 Quantumult X 的规则分流模式中匹配 Bybit 自有或主要由 Bybit 使用的业务域名。主规则当前为 <!-- BYBIT_COUNTS_START -->21 条（HOST 2，HOST-SUFFIX 19，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->，当前更新时间为 <!-- BYBIT_UPDATED_START -->2026-12-07 13:35:06 UTC<!-- BYBIT_UPDATED_END -->。
+本规则用于在 Quantumult X 的规则分流模式中匹配 Bybit 自有或主要由 Bybit 使用的业务域名。主规则当前为 <!-- BYBIT_MAIN_COUNTS_START -->20 条（HOST 2，HOST-SUFFIX 18）<!-- BYBIT_MAIN_COUNTS_END -->，当前更新时间为 <!-- BYBIT_MAIN_UPDATED_START -->2026-12-13 06:37:59 UTC<!-- BYBIT_MAIN_UPDATED_END -->。
 
 ## 2. 支持范围
 
@@ -24,11 +24,8 @@
 
 ## 4. 当前更新时间与数量
 
-时间：<!-- BYBIT_UPDATED_START -->2026-12-07 13:35:06 UTC<!-- BYBIT_UPDATED_END -->
-
-数量：<!-- BYBIT_COUNTS_START -->21 条（HOST 2，HOST-SUFFIX 19，IP-CIDR 0，IP6-CIDR 0）<!-- BYBIT_COUNTS_END -->
-
-可选地区规则另有 12 条（HOST 4，HOST-SUFFIX 8）。
+- 主规则：<!-- BYBIT_MAIN_COUNTS_START -->20 条（HOST 2，HOST-SUFFIX 18）<!-- BYBIT_MAIN_COUNTS_END -->；<!-- BYBIT_MAIN_UPDATED_START -->2026-12-13 06:37:59 UTC<!-- BYBIT_MAIN_UPDATED_END -->
+- 可选地区规则：<!-- BYBIT_REGIONAL_COUNTS_START -->12 条（HOST 4，HOST-SUFFIX 8）<!-- BYBIT_REGIONAL_COUNTS_END -->；<!-- BYBIT_REGIONAL_UPDATED_START -->2026-07-28 00:00:00 UTC<!-- BYBIT_REGIONAL_UPDATED_END -->
 
 ## 5. 已确认的全球版域名
 
@@ -57,7 +54,7 @@ https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule
 
 ## 7. 被排除的共享服务
 
-明确排除 `amazon.com`、`amazonaws.com`、`cloudfront.net`、`cloudflare.com`、`google.com`、`googleapis.com`、`gstatic.com`、`app-measurement.com`、`appsflyer.com`、`firebaseio.com`、`sentry.io`、`akamai.net`、`akamaiedge.net`、`apple.com` 与 `icloud.com` 等共享根域。
+明确排除 `amazon.com`、`amazonaws.com`、`cloudfront.net`、`cloudflare.com`、`google.com`、`googleapis.com`、`gstatic.com`、`app-measurement.com`、`appsflyer.com`、`firebaseio.com`、`sentry.io`、`akamai.net`、`akamaiedge.net`、`apple.com` 与 `icloud.com` 等共享根域，以及 2022 历史赛事活动域 `wsot2022.com`。
 
 公共 CDN、统计 SDK、广告 SDK、归因 SDK、错误监控和 Apple 推送会被很多 App 共用。把这些根域整体导向 Bybit 策略会产生明显误匹配；一次 DNS 查询得到的 Cloudflare、CloudFront、Akamai 或 AWS 地址也不能证明 IP 为 Bybit 独占，因此不收录公共 CDN IP、宽泛 IP-CIDR 或 ASN。
 
@@ -158,7 +155,7 @@ python3 scripts/update_bybit_quantumultx.py --check
 python3 scripts/update_bybit_quantumultx.py --dry-run --verbose
 ```
 
-脚本使用超时和 User-Agent，合并 `data/bybit_manual_domains.txt`，应用排除表，转换 Quantumult X 语法，去重、排序并消除父域冗余。空响应、HTML、异常少量或相对现有规则骤降会失败；所有检查通过后才原子替换规则文件。只有正文变化才更新时间。
+脚本使用有限重试、响应体积限制、超时和 User-Agent，先按 `data/bybit_excluded_domains.txt` 过滤上游条目，再合并 `data/bybit_manual_domains.txt` 的 `main` 条目生成主规则，同时由 `regional` 条目确定性生成 `Bybit-Regional.list`。转换 Quantumult X 语法，去重、排序并消除父域冗余。空响应、HTML、异常少量或相对现有规则骤降会失败；所有检查通过后才原子替换规则文件。只有正文变化才更新时间。
 
 ## 16. GitHub Actions 更新方式
 

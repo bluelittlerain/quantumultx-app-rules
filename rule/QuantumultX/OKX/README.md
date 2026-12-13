@@ -27,8 +27,8 @@ Quantumult X 常规分流按照请求的目标域名和 IP 匹配，并不是真
 
 ## 当前更新时间与数量
 
-- 主规则：<!-- OKX_MAIN_COUNTS_START -->7 条（HOST 0，HOST-SUFFIX 7，IP-CIDR 0，IP6-CIDR 0）<!-- OKX_MAIN_COUNTS_END -->；<!-- OKX_MAIN_UPDATED_START -->2026-07-29 04:58:21 UTC<!-- OKX_MAIN_UPDATED_END -->
-- Web3：<!-- OKX_WEB3_COUNTS_START -->2 条（HOST 0，HOST-SUFFIX 2，IP-CIDR 0，IP6-CIDR 0）<!-- OKX_WEB3_COUNTS_END -->；<!-- OKX_WEB3_UPDATED_START -->2026-07-29 04:58:21 UTC<!-- OKX_WEB3_UPDATED_END -->
+- 主规则：<!-- OKX_MAIN_COUNTS_START -->7 条（HOST 0，HOST-SUFFIX 7）<!-- OKX_MAIN_COUNTS_END -->；<!-- OKX_MAIN_UPDATED_START -->2026-07-29 04:58:21 UTC<!-- OKX_MAIN_UPDATED_END -->
+- Web3：<!-- OKX_WEB3_COUNTS_START -->2 条（HOST 0，HOST-SUFFIX 2）<!-- OKX_WEB3_COUNTS_END -->；<!-- OKX_WEB3_UPDATED_START -->2026-07-29 04:58:21 UTC<!-- OKX_WEB3_UPDATED_END -->
 
 ## 已确认域名摘要
 
@@ -87,7 +87,7 @@ python3 scripts/validate_okx_rules.py
 
 ## 更新脚本与 GitHub Actions
 
-`scripts/update_okx_quantumultx.py` 实时检查 OKX 三个公开上游，但正式输出只来自人工批准数据。脚本支持 `--check`、`--dry-run` 和 `--verbose`，并具有超时、HTML/空响应拒绝、数量下降保护与原子写入。
+`scripts/update_okx_quantumultx.py` 直接由人工批准文件 `data/okx_manual_domains.txt` 与排除文件 `data/okx_excluded_domains.txt` 确定性生成正式规则。脚本支持 `--check`、`--dry-run` 和 `--verbose`，并具有冲突检测、数量下降保护与原子写入。
 
 `.github/workflows/update-okx-quantumultx.yml` 独立测试、更新和验证 OKX 文件，只在真实变化时提交。
 

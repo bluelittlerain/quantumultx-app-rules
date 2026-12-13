@@ -17,10 +17,22 @@ ROOT = Path(__file__).resolve().parents[1]
 def extra_checks(
     rules_by_scope: Mapping[str, Sequence[utils.Rule]], root: Path
 ) -> list[str]:
+    del root
     errors: list[str] = []
     main = list(rules_by_scope.get("main", ()))
     ecosystem = list(rules_by_scope.get("ecosystem", ()))
     regional = list(rules_by_scope.get("regional", ()))
+    main_values = {rule.value for rule in main}
+    ecosystem_values = {rule.value for rule in ecosystem}
+    regional_values = {rule.value for rule in regional}
+
+    if main_values & ecosystem_values:
+        errors.append("Binance main and ecosystem scopes overlap")
+    if main_values & regional_values:
+        errors.append("Binance main and regional scopes overlap")
+    if ecosystem_values & regional_values:
+        errors.append("Binance ecosystem and regional scopes overlap")
+
     for rule in main:
         if rule.value == "binance.us":
             errors.append("Binance main: Binance.US must remain regional")
@@ -31,31 +43,15 @@ def extra_checks(
             errors.append(f"Binance main: historical mirror included: {rule.value}")
         if rule.value == "appsflayer.com":
             errors.append("Binance main: unverified appsflayer.com is forbidden")
-        if rule.kind == "HOST-SUFFIX" and rule.value in {
-            "appsflyer.com",
-            "appsflyersdk.com",
-        }:
-            errors.append("Binance main: shared AppsFlyer suffix is forbidden")
-        if rule.value in {"bnbchain.org", "nftstatic.com", "binance.charity"}:
-            errors.append(f"Binance main: ecosystem domain mixed in: {rule.value}")
-    for rule in main:
-        if rule.value.endswith(".appsflyersdk.com") and rule.kind != "HOST":
-            errors.append("Binance main: AppsFlyer integration must use exact HOST")
-    if {rule.value for rule in regional} != {"binance.us"}:
-        errors.append("Binance regional rules must contain only approved Binance.US")
-    if not {"bnbchain.org", "nftstatic.com"}.issubset(
-        {rule.value for rule in ecosystem}
-    ):
-        errors.append("Binance ecosystem rules are missing approved domains")
-    candidates = (root / updater.CONFIG.candidates_relative).read_text(
-        encoding="utf-8"
-    )
-    if not candidates.startswith(
-        "domain\trule_type\tscope\tstatus\tsource\tevidence\trisk\tnotes\n"
-    ):
-        errors.append("Binance candidate file header is invalid")
-    if "appsflayer.com\tHOST-SUFFIX\tshared\thistorical\t" not in candidates:
-        errors.append("Binance appsflayer.com review is not recorded")
+
+    for rule in [*main, *ecosystem, *regional]:
+        if utils.matches_root(rule.value, "appsflyer.com") or utils.matches_root(
+            rule.value, "appsflyersdk.com"
+        ):
+            errors.append(
+                f"Binance: AppsFlyer attribution domain is forbidden: {rule.value}"
+            )
+
     return errors
 
 

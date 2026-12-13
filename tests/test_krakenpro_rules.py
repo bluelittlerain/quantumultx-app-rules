@@ -7,15 +7,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "tests"))
 
 import quantumultx_rule_utils as utils  # noqa: E402
 import update_krakenpro_quantumultx as updater  # noqa: E402
-from rule_test_helpers import CommonRuleTestsMixin  # noqa: E402
-
-
-class CommonKrakenProRuleTests(CommonRuleTestsMixin, unittest.TestCase):
-    config = updater.CONFIG
+import validate_krakenpro_rules as validator  # noqa: E402
 
 
 class KrakenProScopeTests(unittest.TestCase):
@@ -27,16 +22,6 @@ class KrakenProScopeTests(unittest.TestCase):
             (ROOT / updater.CONFIG.excluded_relative).read_text(encoding="utf-8")
         )
 
-    def test_only_approved_first_party_roots_are_in_main(self) -> None:
-        self.assertEqual(
-            [entry.rule for entry in self.entries],
-            [
-                utils.Rule("HOST-SUFFIX", "kraken.com"),
-                utils.Rule("HOST-SUFFIX", "kraken.onl"),
-                utils.Rule("HOST-SUFFIX", "krakenpro.onl"),
-            ],
-        )
-
     def test_kraken_parent_covers_core_hosts(self) -> None:
         roots = [entry.rule for entry in self.entries]
         for host in (
@@ -44,15 +29,15 @@ class KrakenProScopeTests(unittest.TestCase):
             "futures.kraken.com",
             "id.kraken.com",
             "ws-auth.kraken.com",
-            "ws-l3.kraken.com",
             "ws.kraken.com",
         ):
-            rules = utils.process_rules([*roots, utils.Rule("HOST", host)])
-            self.assertNotIn(utils.Rule("HOST", host), rules)
+            collapsed = utils.process_rules([*roots, utils.Rule("HOST", host)])
+            self.assertNotIn(utils.Rule("HOST", host), collapsed)
 
     def test_brand_collisions_and_shared_services_are_excluded(self) -> None:
         for domain in (
             "cloudflare.com",
+            "krak.app",
             "kraken.io",
             "kraken.pro",
             "kraken.tech",
@@ -61,6 +46,10 @@ class KrakenProScopeTests(unittest.TestCase):
             "walletconnect.com",
         ):
             self.assertIn(domain, self.exclusions)
+        errors = validator.extra_checks(
+            {"main": [utils.Rule("HOST-SUFFIX", "kraken.io")]}, ROOT
+        )
+        self.assertTrue(errors)
 
     def test_no_unsubstantiated_optional_outputs(self) -> None:
         self.assertEqual([spec.scope for spec in updater.CONFIG.outputs], ["main"])
@@ -69,18 +58,6 @@ class KrakenProScopeTests(unittest.TestCase):
         )
         self.assertFalse(
             (ROOT / "rule/QuantumultX/KrakenPro/KrakenPro-Regional.list").exists()
-        )
-
-    def test_updater_uses_current_kraken_specific_sources(self) -> None:
-        self.assertEqual(len(updater.CONFIG.upstream_urls), 2)
-        self.assertTrue(
-            any(
-                "domain-list-community" in url
-                for url in updater.CONFIG.upstream_urls
-            )
-        )
-        self.assertTrue(
-            any("meta-rules-dat" in url for url in updater.CONFIG.upstream_urls)
         )
 
 

@@ -10,177 +10,153 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import quantumultx_rule_utils as utils  # noqa: E402
 import update_bybit_quantumultx as updater  # noqa: E402
+import validate_bybit_rules as validator  # noqa: E402
 
 
-def yaml_source(count: int, prefix: str = "upstream") -> str:
+def yaml_source(count: int, extra: tuple[str, ...] = ()) -> str:
     lines = ["payload:"]
-    lines.extend(f"  - +.{prefix}{index}.example" for index in range(count))
+    lines.extend(f"  - +.upstream{index}.example" for index in range(count))
+    lines.extend(f"  - {item}" for item in extra)
     return "\n".join(lines) + "\n"
 
 
-class RuleConversionTests(unittest.TestCase):
-    def test_domain_converts_to_host(self) -> None:
-        rules = updater.parse_upstream("payload:\n  - DOMAIN,api.bybit.example\n")
-        self.assertEqual(rules, [updater.Rule("HOST", "api.bybit.example")])
-
-    def test_domain_suffix_converts_to_host_suffix(self) -> None:
-        rules = updater.parse_upstream(
-            "payload:\n  - DOMAIN-SUFFIX,bybit.example\n"
-        )
-        self.assertEqual(
-            rules,
-            [updater.Rule("HOST-SUFFIX", "bybit.example")],
-        )
-
-    def test_ipv6_cidr_converts_to_ip6_cidr(self) -> None:
-        rules = updater.parse_upstream(
-            "payload:\n  - IP-CIDR6,2001:db8::1/48,no-resolve\n"
-        )
-        self.assertEqual(
-            rules,
-            [updater.Rule("IP6-CIDR", "2001:db8::/48")],
-        )
-
-    def test_exact_duplicates_are_removed(self) -> None:
-        rule = updater.Rule("HOST-SUFFIX", "bybit.example")
-        self.assertEqual(updater.process_rules([rule, rule]), [rule])
-
-    def test_case_duplicates_are_removed(self) -> None:
-        rules = updater.process_rules(
-            [
-                updater.Rule("HOST-SUFFIX", "ByBit.Example"),
-                updater.Rule("HOST-SUFFIX", "bybit.example."),
-            ]
-        )
-        self.assertEqual(
-            rules,
-            [updater.Rule("HOST-SUFFIX", "bybit.example")],
-        )
-
-    def test_parent_suffix_removes_redundant_children(self) -> None:
-        rules = updater.process_rules(
-            [
-                updater.Rule("HOST-SUFFIX", "bybit.example"),
-                updater.Rule("HOST-SUFFIX", "api.bybit.example"),
-                updater.Rule("HOST", "stream.bybit.example"),
-                updater.Rule("HOST", "unrelated.example"),
-            ]
-        )
-        self.assertEqual(
-            rules,
-            [
-                updater.Rule("HOST", "unrelated.example"),
-                updater.Rule("HOST-SUFFIX", "bybit.example"),
-            ],
-        )
-
-    def test_forbidden_public_root_is_rejected(self) -> None:
-        with self.assertRaises(updater.SafetyError):
-            updater.process_rules(
-                [updater.Rule("HOST-SUFFIX", "cloudfront.net")]
-            )
-
-    def test_statistics_are_correct(self) -> None:
-        counts = updater.count_rules(
-            [
-                updater.Rule("HOST", "docs.bybit.example"),
-                updater.Rule("HOST-SUFFIX", "bybit.example"),
-                updater.Rule("IP-CIDR", "192.0.2.0/24"),
-                updater.Rule("IP6-CIDR", "2001:db8::/32"),
-            ]
-        )
-        self.assertEqual(
-            counts,
-            {
-                "HOST": 1,
-                "HOST-SUFFIX": 1,
-                "IP-CIDR": 1,
-                "IP6-CIDR": 1,
-                "TOTAL": 4,
-            },
-        )
-
-
-class SafeUpdateTests(unittest.TestCase):
+class BybitSafeUpdateTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
-        self.base = Path(self.temporary.name)
-        self.output = self.base / "Bybit.list"
-        self.manual = self.base / "manual.txt"
-        self.excluded = self.base / "excluded.txt"
-        self.manual.write_text("# TYPE,value,source\n", encoding="utf-8")
-        self.excluded.write_text("# TYPE,value,reason\n", encoding="utf-8")
+        self.root = Path(self.temporary.name)
+        (self.root / "data").mkdir(parents=True)
+        (self.root / "rule" / "QuantumultX" / "Bybit").mkdir(parents=True)
+        (self.root / "data" / "bybit_manual_domains.txt").write_text(
+            "# type,domain,scope,source\n"
+            "HOST-SUFFIX,bybit.com,main,official docs\n"
+            "HOST-SUFFIX,bybit.eu,regional,official regional docs\n",
+            encoding="utf-8",
+        )
+        (self.root / "data" / "bybit_excluded_domains.txt").write_text(
+            "# domain,reason\n"
+            "bybit.eu,regional only\n"
+            "cloudflare.com,shared CDN root\n"
+            "wsot2022.com,historical 2022 campaign\n",
+            encoding="utf-8",
+        )
+        readme = (
+            "# Test\n"
+            "https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/Bybit/Bybit.list\n"
+            "https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/Bybit/Bybit-Regional.list\n"
+            "<!-- BYBIT_MAIN_COUNTS_START -->0<!-- BYBIT_MAIN_COUNTS_END -->\n"
+            "<!-- BYBIT_MAIN_UPDATED_START -->2026-01-01 00:00:00 UTC<!-- BYBIT_MAIN_UPDATED_END -->\n"
+            "<!-- BYBIT_REGIONAL_COUNTS_START -->0<!-- BYBIT_REGIONAL_COUNTS_END -->\n"
+            "<!-- BYBIT_REGIONAL_UPDATED_START -->2026-01-01 00:00:00 UTC<!-- BYBIT_REGIONAL_UPDATED_END -->\n"
+        )
+        (self.root / "README.md").write_text(readme, encoding="utf-8")
+        (self.root / "rule" / "QuantumultX" / "Bybit" / "README.md").write_text(
+            readme, encoding="utf-8"
+        )
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def prepare(self, text: str, **kwargs: object) -> updater.UpdateResult:
+    def _prepare(self, text: str, **kwargs: object) -> utils.UpdatePlan:
         return updater.prepare_update(
-            output_path=self.output,
-            manual_path=self.manual,
-            excluded_path=self.excluded,
+            root=self.root,
             fetcher=lambda: ("https://upstream.invalid/bybit.yaml", text),
             **kwargs,
         )
 
-    def test_empty_upstream_does_not_overwrite_existing_file(self) -> None:
-        original = "keep this existing rule file\n"
-        self.output.write_text(original, encoding="utf-8")
-        with self.assertRaises(updater.UpstreamError):
-            self.prepare("")
-        self.assertEqual(self.output.read_text(encoding="utf-8"), original)
+    def test_exclusions_filter_shared_regional_and_wsot2022_before_safety_check(
+        self,
+    ) -> None:
+        source = yaml_source(
+            8,
+            extra=(
+                "+.cloudflare.com",
+                "+.bybit.eu",
+                "+.wsot2022.com",
+            ),
+        )
+        plan = self._prepare(
+            source, now=dt.datetime(2026, 7, 28, tzinfo=dt.timezone.utc)
+        )
+        for item in plan.files:
+            utils.atomic_write(item.path, item.new_content)
+        main_text = (
+            self.root / "rule" / "QuantumultX" / "Bybit" / "Bybit.list"
+        ).read_text(encoding="utf-8")
+        regional_text = (
+            self.root / "rule" / "QuantumultX" / "Bybit" / "Bybit-Regional.list"
+        ).read_text(encoding="utf-8")
 
-    def test_html_error_page_does_not_overwrite_existing_file(self) -> None:
-        original = "keep this existing rule file\n"
-        self.output.write_text(original, encoding="utf-8")
-        with self.assertRaises(updater.UpstreamError):
-            self.prepare("<!doctype html><html><body>error</body></html>")
-        self.assertEqual(self.output.read_text(encoding="utf-8"), original)
+        self.assertIn("HOST-SUFFIX,bybit.com,Bybit", main_text)
+        self.assertNotIn("cloudflare.com", main_text)
+        self.assertNotIn("bybit.eu", main_text)
+        self.assertNotIn("wsot2022.com", main_text)
+        self.assertIn("HOST-SUFFIX,bybit.eu,Bybit", regional_text)
+        self.assertIn("# DESCRIPTION:", main_text)
+        self.assertIn("# TOTAL: 9\n\nHOST-SUFFIX,", main_text)
+
+        errors, _ = utils.validate_service(
+            updater.CONFIG,
+            root=self.root,
+            verify_manual_match=False,
+            check_manual_exclusions=False,
+            extra_checks=validator.extra_checks,
+        )
+        self.assertEqual(errors, [])
+
+    def test_unexcluded_shared_root_from_upstream_still_fails_safety_check(
+        self,
+    ) -> None:
+        source = yaml_source(8, extra=("+.cloudfront.net",))
+        with self.assertRaises(utils.SafetyError):
+            self._prepare(source)
+
+    def test_empty_and_html_upstream_do_not_overwrite_existing_file(self) -> None:
+        output = self.root / "rule" / "QuantumultX" / "Bybit" / "Bybit.list"
+        output.write_text("keep existing\n", encoding="utf-8")
+        for payload in ("", "<!doctype html><html><body>error</body></html>"):
+            with self.assertRaises(utils.UpstreamError):
+                self._prepare(payload)
+            self.assertEqual(output.read_text(encoding="utf-8"), "keep existing\n")
 
     def test_abnormal_count_drop_is_blocked(self) -> None:
         old_rules = [
-            updater.Rule("HOST-SUFFIX", f"old{index}.example")
-            for index in range(20)
+            utils.Rule("HOST-SUFFIX", f"old{index}.example") for index in range(20)
         ]
-        self.output.write_text(
-            updater.render_rule_file(old_rules, "2026-01-01 00:00:00 UTC"),
-            encoding="utf-8",
+        old_content, _, _ = utils.render_rule_file(
+            spec=updater.CONFIG.outputs[0],
+            policy="Bybit",
+            rules=old_rules,
+            old_content="",
+            now=dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc),
         )
-        with self.assertRaises(updater.SafetyError):
-            self.prepare(yaml_source(8))
+        (self.root / "rule" / "QuantumultX" / "Bybit" / "Bybit.list").write_text(
+            old_content, encoding="utf-8"
+        )
+        with self.assertRaises(utils.SafetyError):
+            self._prepare(yaml_source(8))
 
-    def test_unchanged_body_keeps_timestamp_and_content(self) -> None:
+    def test_unchanged_body_preserves_timestamp(self) -> None:
         source = yaml_source(8)
-        rules = updater.process_rules(updater.parse_upstream(source))
-        old_content = updater.render_rule_file(
-            rules,
-            "2026-01-01 00:00:00 UTC",
+        plan1 = self._prepare(
+            source, now=dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
         )
-        self.output.write_text(old_content, encoding="utf-8")
+        for item in plan1.files:
+            utils.atomic_write(item.path, item.new_content)
 
-        result = self.prepare(
-            source,
-            now=dt.datetime(2026, 7, 28, 12, 0, tzinfo=dt.timezone.utc),
+        plan2 = self._prepare(
+            source, now=dt.datetime(2026, 7, 28, tzinfo=dt.timezone.utc)
         )
+        self.assertFalse(plan2.changed)
 
-        self.assertFalse(result.body_changed)
-        self.assertFalse(result.changed)
-        self.assertEqual(result.updated_at, "2026-01-01 00:00:00 UTC")
-        self.assertEqual(result.new_content, old_content)
 
-    def test_manual_rule_survives_upstream_update(self) -> None:
-        self.manual.write_text(
-            "# TYPE,value,source\n"
-            "HOST-SUFFIX,manual-bybit.example,official documentation\n",
-            encoding="utf-8",
+class BybitRepositoryDataTests(unittest.TestCase):
+    def test_wsot2022_is_in_repository_exclusions(self) -> None:
+        exclusions = utils.parse_exclusions(
+            (ROOT / updater.CONFIG.excluded_relative).read_text(encoding="utf-8")
         )
-        result = self.prepare(yaml_source(8))
-        self.assertIn(
-            updater.Rule("HOST-SUFFIX", "manual-bybit.example"),
-            result.new_rules,
-        )
-        self.assertEqual(result.manual_count, 1)
+        self.assertIn("wsot2022.com", exclusions)
 
 
 if __name__ == "__main__":

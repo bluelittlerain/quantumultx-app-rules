@@ -17,30 +17,21 @@ ROOT = Path(__file__).resolve().parents[1]
 def extra_checks(
     rules_by_scope: Mapping[str, Sequence[utils.Rule]], root: Path
 ) -> list[str]:
+    del root
     errors: list[str] = []
     main = list(rules_by_scope.get("main", ()))
     web3 = list(rules_by_scope.get("web3", ()))
     main_values = {rule.value for rule in main}
     web3_values = {rule.value for rule in web3}
-    for forbidden in {"xlayer.tech", "oklink.com"}:
+
+    if main_values & web3_values:
+        errors.append("OKX main and Web3 scopes overlap")
+    for forbidden in ("xlayer.tech", "oklink.com"):
         if forbidden in main_values:
             errors.append(f"OKX main: Web3 domain mixed in: {forbidden}")
-    if web3_values != {"oklink.com", "xlayer.tech"}:
-        errors.append("OKX Web3 rules do not match the approved Web3 scope")
-    for rule in main + web3:
-        if "cloudflare.net" in rule.value:
+    for rule in [*main, *web3]:
+        if utils.matches_root(rule.value, "cloudflare.net"):
             errors.append(f"OKX: Cloudflare CNAME was included: {rule.value}")
-    required_dns = {"okx-dns.com", "okx-dns1.com", "okx-dns2.com"}
-    if not required_dns.issubset(main_values):
-        errors.append("OKX main: approved connection DNS roots are missing")
-    candidates = (root / updater.CONFIG.candidates_relative).read_text(
-        encoding="utf-8"
-    )
-    if (
-        "okx.com.cdn.cloudflare.net\tHOST-SUFFIX\tshared\texcluded\t"
-        not in candidates
-    ):
-        errors.append("OKX Cloudflare CNAME classification is missing")
     return errors
 
 

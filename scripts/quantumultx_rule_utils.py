@@ -8,12 +8,15 @@ import csv
 import dataclasses
 import datetime as dt
 import difflib
+import email.utils
+import http.client
 import ipaddress
 import math
 import os
 import re
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -56,12 +59,24 @@ CANDIDATE_HEADER = (
     "risk",
     "notes",
 )
+DEFAULT_CANDIDATE_SCOPES = frozenset(
+    {
+        "ads",
+        "ai",
+        "historical",
+        "shared",
+        "telemetry",
+        "unknown",
+    }
+)
 SHARED_ROOTS = frozenset(
     {
         "akamai.net",
         "akamaiedge.net",
         "amazon.com",
         "amazonaws.com",
+        "app-measurement.com",
+        "app.link",
         "apple.com",
         "appsflyer.com",
         "appsflyersdk.com",
@@ -75,6 +90,7 @@ SHARED_ROOTS = frozenset(
         "facebook.net",
         "firebaseapp.com",
         "firebaseio.com",
+        "freshdesk.com",
         "google-analytics.com",
         "google.com",
         "googleapis.com",
@@ -88,14 +104,49 @@ SHARED_ROOTS = frozenset(
         "microsoftonline.com",
         "mzstatic.com",
         "office.com",
+        "onelink.me",
+        "onesignal.com",
+        "page.link",
         "paypal.com",
         "privy.io",
+        "reown.com",
         "sentry.io",
+        "statuspage.io",
         "stripe.com",
+        "sumsub.com",
+        "turnkey.com",
         "visa.com",
         "walletconnect.com",
+        "walletconnect.org",
+        "whatsapp.com",
         "windows.com",
+        "wixstatic.com",
+        "zendesk.com",
     }
+)
+
+RETRYABLE_HTTP_STATUS = frozenset({403, 408, 429, *range(500, 600)})
+DEFAULT_ATTEMPTS = 3
+DEFAULT_MAX_RETRY_AFTER_SECONDS = 10
+DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+IGNORED_SCAN_DIRS = frozenset(
+    {
+        ".codex-tools",
+        ".git",
+        ".idea",
+        ".pytest_cache",
+        ".venv",
+        ".vscode",
+        "__pycache__",
+        "htmlcov",
+        "venv",
+    }
+)
+PUBLIC_SCAN_SUFFIXES = frozenset(
+    {".md", ".list", ".txt", ".tsv", ".py", ".yml", ".yaml"}
+)
+NON_CODE_PUBLIC_SUFFIXES = frozenset(
+    {".md", ".list", ".txt", ".tsv", ".yml", ".yaml"}
 )
 
 
@@ -142,15 +193,20 @@ class OutputSpec:
 @dataclasses.dataclass(frozen=True)
 class AppConfig:
     policy: str
-    upstream_urls: tuple[str, ...]
-    minimum_upstream_rules: int
     manual_relative: str
     excluded_relative: str
-    candidates_relative: str
     readme_relatives: tuple[str, ...]
     outputs: tuple[OutputSpec, ...]
-    user_agent_component: str
+    candidates_relative: str | None = None
     candidate_scopes: tuple[str, ...] = ()
+    service_files: tuple[str, ...] = ()
+
+
+@dataclasses.dataclass(frozen=True)
+class HttpResponse:
+    payload: bytes
+    content_type: str
+    final_url: str
 
 
 @dataclasses.dataclass
@@ -170,16 +226,19 @@ class PreparedFile:
 
 @dataclasses.dataclass
 class UpdatePlan:
-    upstream_count: int
     manual_count: int
     excluded_count: int
     files: list[PreparedFile]
+    upstream_count: int = 0
+    upstream_source: str = ""
 
     @property
     def changed(self) -> bool:
         return any(item.changed for item in self.files)
 
 
+Opener = Callable[..., object]
+Sleeper = Callable[[float], None]
 Fetcher = Callable[[str, str, int], str]
 
 
@@ -215,11 +274,16 @@ def make_rule(kind: str, value: str) -> Rule:
     return Rule(normalized_kind, normalized_value)
 
 
-def _root_match(domain: str, root: str) -> bool:
+def matches_root(domain: str, root: str) -> bool:
     return domain == root or domain.endswith(f".{root}")
 
 
-def validate_rule_allowed(rule: Rule, *, allow_ip: bool = False) -> None:
+def validate_rule_allowed(
+    rule: Rule,
+    *,
+    allow_ip: bool = False,
+    shared_roots: Iterable[str] = SHARED_ROOTS,
+) -> None:
     if rule.kind in {"IP-CIDR", "IP6-CIDR"}:
         if not allow_ip:
             raise SafetyError("public IP rules are not approved for this rule set")
@@ -227,8 +291,8 @@ def validate_rule_allowed(rule: Rule, *, allow_ip: bool = False) -> None:
         if not network.is_global:
             raise SafetyError(f"non-global IP network {rule.value!r}")
         return
-    for root in SHARED_ROOTS:
-        if rule.kind == "HOST-SUFFIX" and _root_match(rule.value, root):
+    for root in shared_roots:
+        if rule.kind == "HOST-SUFFIX" and matches_root(rule.value, root):
             raise SafetyError(f"shared root cannot be used as HOST-SUFFIX: {rule.value}")
         if rule.kind == "HOST" and rule.value == root:
             raise SafetyError(f"shared root cannot be used as HOST: {rule.value}")
@@ -243,11 +307,16 @@ def sort_key(rule: Rule) -> tuple[object, ...]:
     return (TYPE_ORDER[rule.kind], *value_key)
 
 
-def collapse_parent_coverage(rules: Iterable[Rule]) -> list[Rule]:
+def collapse_parent_coverage(
+    rules: Iterable[Rule],
+    *,
+    allow_ip: bool = False,
+    shared_roots: Iterable[str] = SHARED_ROOTS,
+) -> list[Rule]:
     canonical: dict[tuple[str, str], Rule] = {}
     for source_rule in rules:
         rule = make_rule(source_rule.kind, source_rule.value)
-        validate_rule_allowed(rule)
+        validate_rule_allowed(rule, allow_ip=allow_ip, shared_roots=shared_roots)
         canonical[(rule.kind, rule.value.casefold())] = rule
     suffixes = {
         rule.value
@@ -264,16 +333,20 @@ def collapse_parent_coverage(rules: Iterable[Rule]) -> list[Rule]:
         if rule.kind == "HOST":
             parents.add(rule.value)
         if any(parent in suffixes for parent in parents):
-            if not (rule.kind == "HOST-SUFFIX" and rule.value in suffixes):
-                continue
-            if any(parent in suffixes for parent in parents if parent != rule.value):
-                continue
+            continue
         kept.append(rule)
     return sorted(kept, key=sort_key)
 
 
-def process_rules(rules: Iterable[Rule]) -> list[Rule]:
-    return collapse_parent_coverage(rules)
+def process_rules(
+    rules: Iterable[Rule],
+    *,
+    allow_ip: bool = False,
+    shared_roots: Iterable[str] = SHARED_ROOTS,
+) -> list[Rule]:
+    return collapse_parent_coverage(
+        rules, allow_ip=allow_ip, shared_roots=shared_roots
+    )
 
 
 def deduplicate_upstream_rules(rules: Iterable[Rule]) -> list[Rule]:
@@ -316,13 +389,14 @@ def parse_upstream(text: str) -> list[Rule]:
     stripped = text.lstrip()
     if not stripped:
         raise UpstreamError("upstream response is empty")
-    if stripped.casefold().startswith(("<!doctype html", "<html")):
+    sample = stripped.casefold()[:1024]
+    if any(marker in sample for marker in ("<!doctype html", "<html", "<head", "<body")):
         raise UpstreamError("upstream returned HTML instead of rules")
     yaml_mode = stripped.startswith("payload:")
     rules: list[Rule] = []
     for raw_entry in _source_entries(text):
         entry = raw_entry.strip().lstrip("-").strip().strip("\"'")
-        if not entry or entry in {"payload:", "payload"}:
+        if not entry or entry in {"payload:", "payload", "[]"}:
             continue
         entry = entry.split("#", 1)[0].strip()
         entry = entry.split()[0] if entry else ""
@@ -334,8 +408,12 @@ def parse_upstream(text: str) -> list[Rule]:
                 if fields[0].upper() in TYPE_ALIASES and len(fields) >= 2:
                     rules.append(make_rule(fields[0], fields[1]))
                 continue
-            if entry.startswith("full:"):
+            lowered = entry.casefold()
+            if lowered.startswith("full:"):
                 rules.append(make_rule("HOST", entry[5:]))
+                continue
+            if lowered.startswith("domain:"):
+                rules.append(make_rule("HOST-SUFFIX", entry[7:]))
                 continue
             if entry.startswith(("+.", ".")):
                 suffix_value = entry.lstrip("+.")
@@ -343,7 +421,7 @@ def parse_upstream(text: str) -> list[Rule]:
                     continue
                 rules.append(make_rule("HOST-SUFFIX", suffix_value))
                 continue
-            if entry.startswith(("regexp:", "include:", "keyword:")):
+            if lowered.startswith(("regexp:", "include:", "keyword:")):
                 continue
             if "." not in entry:
                 continue
@@ -355,26 +433,133 @@ def parse_upstream(text: str) -> list[Rule]:
     return deduplicate_upstream_rules(rules)
 
 
-def fetch_text(url: str, user_agent: str, timeout: int) -> str:
+def _retry_after_seconds(value: str | None) -> int | None:
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdecimal():
+        return int(value)
+    try:
+        parsed = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    delta = (parsed - dt.datetime.now(dt.timezone.utc)).total_seconds()
+    return max(0, math.ceil(delta))
+
+
+def _http_error_reason(error: urllib.error.HTTPError) -> str:
+    description = str(error.reason).strip()
+    return f"HTTP {error.code}" + (f" {description}" if description else "")
+
+
+def _retry_delay(
+    error: urllib.error.HTTPError,
+    *,
+    attempt: int,
+    max_retry_after_seconds: int,
+) -> float:
+    retry_after = _retry_after_seconds(
+        error.headers.get("Retry-After") if error.headers else None
+    )
+    if retry_after is None:
+        return float(min(attempt, 2))
+    if retry_after > max_retry_after_seconds:
+        raise UpstreamError(
+            f"{_http_error_reason(error)}; Retry-After {retry_after}s exceeds "
+            f"{max_retry_after_seconds}s limit"
+        ) from error
+    return float(retry_after)
+
+
+def fetch_response(
+    request: urllib.request.Request,
+    *,
+    timeout: int,
+    maximum_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    opener: Opener = urllib.request.urlopen,
+    sleeper: Sleeper = time.sleep,
+    attempts: int = DEFAULT_ATTEMPTS,
+    max_retry_after_seconds: int = DEFAULT_MAX_RETRY_AFTER_SECONDS,
+) -> HttpResponse:
+    """Fetch one HTTP resource with bounded size and status-aware retries."""
+
+    if attempts < 1:
+        raise ValueError("attempts must be positive")
+    if max_retry_after_seconds < 0:
+        raise ValueError("max_retry_after_seconds cannot be negative")
+
+    for attempt in range(1, attempts + 1):
+        try:
+            with opener(request, timeout=timeout) as response:
+                content_type = response.headers.get("Content-Type", "")
+                final_url = getattr(response, "geturl", lambda: request.full_url)()
+                payload = response.read(maximum_bytes + 1)
+            if len(payload) > maximum_bytes:
+                raise UpstreamError(
+                    f"response is too large ({len(payload)} > {maximum_bytes} bytes)"
+                )
+            return HttpResponse(payload, content_type, final_url)
+        except UpstreamError:
+            raise
+        except urllib.error.HTTPError as exc:
+            reason = _http_error_reason(exc)
+            if exc.code not in RETRYABLE_HTTP_STATUS or attempt >= attempts:
+                raise UpstreamError(f"{reason}: {request.full_url}") from exc
+            delay = _retry_delay(
+                exc,
+                attempt=attempt,
+                max_retry_after_seconds=max_retry_after_seconds,
+            )
+            sleeper(delay)
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+        ) as exc:
+            if attempt >= attempts:
+                raise UpstreamError(
+                    f"temporary network error for {request.full_url}: {exc}"
+                ) from exc
+            sleeper(float(min(attempt, 2)))
+
+    raise AssertionError("unreachable retry state")
+
+
+def fetch_text(
+    url: str,
+    user_agent: str,
+    timeout: int,
+    *,
+    accept: str = "text/plain, application/yaml, text/yaml, */*;q=0.1",
+    maximum_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+    opener: Opener = urllib.request.urlopen,
+    sleeper: Sleeper = time.sleep,
+    attempts: int = DEFAULT_ATTEMPTS,
+    max_retry_after_seconds: int = DEFAULT_MAX_RETRY_AFTER_SECONDS,
+) -> str:
     request = urllib.request.Request(
         url,
         headers={
             "User-Agent": user_agent,
-            "Accept": "text/plain, application/yaml, */*;q=0.1",
+            "Accept": accept,
         },
     )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            content_type = response.headers.get("Content-Type", "")
-            payload = response.read(8 * 1024 * 1024 + 1)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise UpstreamError(f"failed to fetch public upstream {url}: {exc}") from exc
-    if len(payload) > 8 * 1024 * 1024:
-        raise UpstreamError(f"upstream response is too large: {url}")
-    if "text/html" in content_type.casefold():
+    response = fetch_response(
+        request,
+        timeout=timeout,
+        maximum_bytes=maximum_bytes,
+        opener=opener,
+        sleeper=sleeper,
+        attempts=attempts,
+        max_retry_after_seconds=max_retry_after_seconds,
+    )
+    if "text/html" in response.content_type.casefold():
         raise UpstreamError(f"upstream returned HTML: {url}")
     try:
-        return payload.decode("utf-8-sig")
+        return response.payload.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise UpstreamError(f"upstream is not UTF-8: {url}") from exc
 
@@ -429,18 +614,42 @@ def parse_exclusions(text: str) -> dict[str, str]:
     return exclusions
 
 
-def is_excluded(rule: Rule, exclusions: Mapping[str, str]) -> bool:
+def is_excluded(
+    rule: Rule,
+    exclusions: Mapping[str, str],
+    *,
+    match_host_subdomains: bool = False,
+) -> bool:
+    """Return whether ``rule`` matches ``exclusions``.
+
+    By default ``HOST`` rules match exact entries only so an explicitly
+    approved tenant host (e.g. ``wwallet.app.link``) can coexist with an
+    excluded shared root (``app.link``). Pass ``match_host_subdomains=True``
+    when filtering unreviewed upstream feeds.
+    """
+
     if rule.kind == "HOST":
+        if match_host_subdomains:
+            return any(matches_root(rule.value, root) for root in exclusions)
         return rule.value in exclusions
     if rule.kind == "HOST-SUFFIX":
-        return any(_root_match(rule.value, root) for root in exclusions)
+        return any(matches_root(rule.value, root) for root in exclusions)
     return False
 
 
 def apply_exclusions(
-    rules: Iterable[Rule], exclusions: Mapping[str, str]
+    rules: Iterable[Rule],
+    exclusions: Mapping[str, str],
+    *,
+    match_host_subdomains: bool = False,
 ) -> list[Rule]:
-    return process_rules(rule for rule in rules if not is_excluded(rule, exclusions))
+    return process_rules(
+        rule
+        for rule in rules
+        if not is_excluded(
+            rule, exclusions, match_host_subdomains=match_host_subdomains
+        )
+    )
 
 
 def parse_rule_body(text: str, policy: str) -> list[Rule]:
@@ -499,13 +708,14 @@ def render_rule_file(
     return "\n".join(lines) + "\n", body_changed, updated
 
 
-def _count_text(rules: Sequence[Rule]) -> str:
+def count_text(rules: Sequence[Rule]) -> str:
     counts = count_rules(rules)
-    return (
-        f"{counts['TOTAL']} 条（HOST {counts['HOST']}，"
-        f"HOST-SUFFIX {counts['HOST-SUFFIX']}，"
-        f"IP-CIDR {counts['IP-CIDR']}，IP6-CIDR {counts['IP6-CIDR']}）"
-    )
+    parts = [f"HOST {counts['HOST']}", f"HOST-SUFFIX {counts['HOST-SUFFIX']}"]
+    if counts["IP-CIDR"]:
+        parts.append(f"IP-CIDR {counts['IP-CIDR']}")
+    if counts["IP6-CIDR"]:
+        parts.append(f"IP6-CIDR {counts['IP6-CIDR']}")
+    return f"{counts['TOTAL']} 条（{'，'.join(parts)}）"
 
 
 def update_readme_markers(
@@ -521,7 +731,7 @@ def update_readme_markers(
             rf"<!-- {re.escape(spec.count_marker)}_END -->"
         )
         count_replacement = (
-            f"<!-- {spec.count_marker}_START -->{_count_text(rules)}"
+            f"<!-- {spec.count_marker}_START -->{count_text(rules)}"
             f"<!-- {spec.count_marker}_END -->"
         )
         if not count_pattern.search(updated_text):
@@ -545,66 +755,51 @@ def update_readme_markers(
     return updated_text
 
 
-def _read_utf8(path: Path) -> str:
+def read_utf8(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8") if path.is_file() else ""
     except UnicodeDecodeError as exc:
         raise SafetyError(f"{path}: not valid UTF-8") from exc
 
 
-def prepare_update(
-    config: AppConfig,
-    *,
-    root: Path,
-    fetcher: Fetcher = fetch_text,
-    now: dt.datetime | None = None,
-    timeout: int = 25,
-) -> UpdatePlan:
-    now = now or dt.datetime.now(dt.timezone.utc)
-    user_agent = repository_identity.user_agent(config.user_agent_component)
-    upstream_rules: list[Rule] = []
-    for url in config.upstream_urls:
-        text = fetcher(url, user_agent, timeout)
-        upstream_rules.extend(parse_upstream(text))
-    upstream = deduplicate_upstream_rules(upstream_rules)
-    if len(upstream) < config.minimum_upstream_rules:
+def enforce_protected_floor(
+    spec: OutputSpec,
+    new_rules: Sequence[Rule],
+    old_rules: Sequence[Rule],
+) -> None:
+    if len(new_rules) < spec.minimum_rules:
         raise SafetyError(
-            f"upstream rule count {len(upstream)} is below safety minimum "
-            f"{config.minimum_upstream_rules}"
+            f"{spec.name}: {len(new_rules)} rules is below minimum "
+            f"{spec.minimum_rules}"
         )
-
-    output_scopes = {spec.scope for spec in config.outputs}
-    manual_path = root / config.manual_relative
-    excluded_path = root / config.excluded_relative
-    manual_entries = parse_manual(_read_utf8(manual_path), output_scopes)
-    exclusions = parse_exclusions(_read_utf8(excluded_path))
-    for entry in manual_entries:
-        if is_excluded(entry.rule, exclusions):
+    if old_rules:
+        floor = max(spec.minimum_rules, math.ceil(len(old_rules) * 0.60))
+        if len(new_rules) < floor:
             raise SafetyError(
-                f"approved rule is also excluded: {entry.rule.kind},{entry.rule.value}"
+                f"{spec.name}: proposed count {len(new_rules)} is below "
+                f"protected floor {floor}"
             )
 
+
+def prepare_outputs(
+    config: AppConfig,
+    rules_by_scope: Mapping[str, Sequence[Rule]],
+    *,
+    root: Path,
+    now: dt.datetime,
+    manual_count: int,
+    excluded_count: int,
+    upstream_count: int = 0,
+    upstream_source: str = "",
+) -> UpdatePlan:
     prepared: list[PreparedFile] = []
     readme_values: dict[str, tuple[OutputSpec, Sequence[Rule], str]] = {}
     for spec in config.outputs:
-        rules = process_rules(
-            entry.rule for entry in manual_entries if entry.scope == spec.scope
-        )
-        if len(rules) < spec.minimum_rules:
-            raise SafetyError(
-                f"{spec.name}: {len(rules)} rules is below minimum "
-                f"{spec.minimum_rules}"
-            )
+        rules = list(rules_by_scope[spec.scope])
         output_path = root / spec.relative_path
-        old_content = _read_utf8(output_path)
+        old_content = read_utf8(output_path)
         old_rules = parse_rule_body(old_content, config.policy) if old_content else []
-        if old_rules:
-            floor = max(spec.minimum_rules, math.ceil(len(old_rules) * 0.60))
-            if len(rules) < floor:
-                raise SafetyError(
-                    f"{spec.name}: proposed count {len(rules)} is below "
-                    f"protected floor {floor}"
-                )
+        enforce_protected_floor(spec, rules, old_rules)
         new_content, body_changed, updated = render_rule_file(
             spec=spec,
             policy=config.policy,
@@ -629,7 +824,7 @@ def prepare_update(
 
     for relative in config.readme_relatives:
         path = root / relative
-        old_content = _read_utf8(path)
+        old_content = read_utf8(path)
         if not old_content:
             raise SafetyError(f"README is missing or empty: {path}")
         new_content = update_readme_markers(
@@ -640,10 +835,47 @@ def prepare_update(
         )
 
     return UpdatePlan(
-        upstream_count=len(upstream),
+        manual_count=manual_count,
+        excluded_count=excluded_count,
+        files=prepared,
+        upstream_count=upstream_count,
+        upstream_source=upstream_source,
+    )
+
+
+def prepare_update(
+    config: AppConfig,
+    *,
+    root: Path,
+    now: dt.datetime | None = None,
+) -> UpdatePlan:
+    """Deterministically build formal rules and README metadata from approved data."""
+
+    now = now or dt.datetime.now(dt.timezone.utc)
+    output_scopes = {spec.scope for spec in config.outputs}
+    manual_entries = parse_manual(
+        read_utf8(root / config.manual_relative), output_scopes
+    )
+    exclusions = parse_exclusions(read_utf8(root / config.excluded_relative))
+    for entry in manual_entries:
+        if is_excluded(entry.rule, exclusions):
+            raise SafetyError(
+                f"approved rule is also excluded: {entry.rule.kind},{entry.rule.value}"
+            )
+
+    rules_by_scope = {
+        spec.scope: process_rules(
+            entry.rule for entry in manual_entries if entry.scope == spec.scope
+        )
+        for spec in config.outputs
+    }
+    return prepare_outputs(
+        config,
+        rules_by_scope,
+        root=root,
+        now=now,
         manual_count=len(manual_entries),
         excluded_count=len(exclusions),
-        files=prepared,
     )
 
 
@@ -658,7 +890,7 @@ def atomic_write(path: Path, content: str) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_name, path)
-    except Exception:
+    except BaseException:
         try:
             os.unlink(temporary_name)
         except FileNotFoundError:
@@ -682,29 +914,25 @@ def build_parser(policy: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=f"Safely update the {policy} Quantumult X rules."
     )
-    parser.add_argument("--check", action="store_true", help="check without writing")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="check without writing")
+    mode.add_argument(
         "--dry-run", action="store_true", help="print diff without writing"
     )
     parser.add_argument("--verbose", action="store_true", help="show source details")
     return parser
 
 
-def run_update_cli(config: AppConfig, *, root: Path) -> int:
-    args = build_parser(config.policy).parse_args()
-    if args.check and args.dry_run:
-        print("--check and --dry-run cannot be used together", file=sys.stderr)
-        return 2
-    try:
-        plan = prepare_update(config, root=root)
-    except RuleError as exc:
-        print(f"{config.policy} update failed: {exc}", file=sys.stderr)
-        return 2
-
-    if args.verbose:
-        for url in config.upstream_urls:
-            print(f"Upstream: {url}")
-    print(f"Upstream rules: {plan.upstream_count}")
+def apply_plan_cli(
+    plan: UpdatePlan,
+    *,
+    args: argparse.Namespace,
+    root: Path,
+) -> int:
+    if plan.upstream_source:
+        if args.verbose:
+            print(f"Upstream source: {plan.upstream_source}")
+        print(f"Upstream rules: {plan.upstream_count}")
     print(f"Approved manual rules: {plan.manual_count}")
     print(f"Exclusions: {plan.excluded_count}")
     for item in plan.files:
@@ -729,6 +957,23 @@ def run_update_cli(config: AppConfig, *, root: Path) -> int:
     return 0
 
 
+def run_update_cli(
+    config: AppConfig,
+    *,
+    root: Path,
+    argv: Sequence[str] | None = None,
+) -> int:
+    args = build_parser(config.policy).parse_args(argv)
+    try:
+        plan = prepare_update(config, root=root)
+    except RuleError as exc:
+        print(f"{config.policy} update failed: {exc}", file=sys.stderr)
+        return 2
+    if args.verbose:
+        print(f"Approved source: {config.manual_relative}")
+    return apply_plan_cli(plan, args=args, root=root)
+
+
 def parse_header(text: str) -> dict[str, int]:
     values: dict[str, int] = {}
     for key in HEADER_KEYS:
@@ -751,6 +996,7 @@ def validate_candidate_tsv(path: Path, allowed_scopes: set[str]) -> list[str]:
         return [f"{path}: invalid candidate TSV header"]
     seen: dict[str, int] = {}
     domains: list[str] = []
+    valid_scopes = allowed_scopes | DEFAULT_CANDIDATE_SCOPES
     for line_number, row in enumerate(rows[1:], start=2):
         if not row:
             continue
@@ -773,15 +1019,8 @@ def validate_candidate_tsv(path: Path, allowed_scopes: set[str]) -> list[str]:
         domains.append(domain)
         if rule_type not in {"HOST", "HOST-SUFFIX"}:
             errors.append(f"{path}:{line_number}: invalid rule_type")
-        if scope not in allowed_scopes | {
-            "ads",
-            "ai",
-            "historical",
-            "shared",
-            "telemetry",
-            "unknown",
-        }:
-            errors.append(f"{path}:{line_number}: invalid scope")
+        if scope not in valid_scopes:
+            errors.append(f"{path}:{line_number}: invalid scope {scope!r}")
         if status not in {
             "confirmed",
             "optional",
@@ -809,9 +1048,14 @@ SECRET_PATTERNS = (
         "GitHub token",
         re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
     ),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     (
         "private key",
         re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    ),
+    (
+        "private subscription scheme",
+        re.compile(r"(?i)\b(?:vless|vmess|trojan|ss)://"),
     ),
     (
         "mnemonic or recovery phrase",
@@ -872,6 +1116,11 @@ SECRET_PATTERNS = (
             r"(?:\s+number)?\s*[:=]\s*\+?\d[\d ()-]{6,}\d"
         ),
     ),
+)
+PLACEHOLDER_PATTERNS = (
+    re.compile(r"<(?:真实用户名|真实仓库名|OWNER|USERNAME|REPOSITORY|BRANCH)>", re.IGNORECASE),
+    re.compile(r"\bYOUR[_ -]?(?:USERNAME|REPOSITORY)\b", re.IGNORECASE),
+    re.compile(r"\bYYYY-MM-DD\b"),
 )
 LOCAL_PATH_PATTERNS = (
     re.compile(r"(?i)\b[A-Z]:\\Users\\"),
@@ -936,8 +1185,34 @@ def find_sensitive(text: str) -> list[str]:
     return findings
 
 
+def find_placeholders(text: str) -> list[str]:
+    return [pattern.pattern for pattern in PLACEHOLDER_PATTERNS if pattern.search(text)]
+
+
 def find_privacy_issues(text: str) -> list[str]:
     return [pattern.pattern for pattern in PRIVACY_PATTERNS if pattern.search(text)]
+
+
+def scan_repo_sensitive(root: Path) -> list[str]:
+    """Scan tracked public repository text files while ignoring local/venv directories."""
+
+    errors: list[str] = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.casefold() not in PUBLIC_SCAN_SUFFIXES:
+            continue
+        relative_parts = path.relative_to(root).parts
+        if any(part in IGNORED_SCAN_DIRS for part in relative_parts):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for finding in find_sensitive(text):
+            errors.append(f"{path}: contains possible {finding}")
+        if path.suffix.casefold() in NON_CODE_PUBLIC_SUFFIXES:
+            for placeholder in find_placeholders(text):
+                errors.append(f"{path}: contains placeholder {placeholder!r}")
+    return errors
 
 
 def validate_rule_text(
@@ -946,6 +1221,7 @@ def validate_rule_text(
     policy: str,
     expected_name: str,
     expected_description: str,
+    expected_source: str | None = None,
 ) -> tuple[list[Rule], list[str]]:
     errors: list[str] = []
     if f"# NAME: {expected_name}" not in text:
@@ -956,6 +1232,8 @@ def validate_rule_text(
         errors.append("AUTHOR header mismatch")
     if f"# REPO: {repository_identity.REPOSITORY_URL}" not in text:
         errors.append("REPO header mismatch")
+    if expected_source is not None and f"# SOURCE: {expected_source}" not in text:
+        errors.append("SOURCE header mismatch")
     rules: list[Rule] = []
     seen: dict[tuple[str, str], int] = {}
     for line_number, raw_line in enumerate(text.splitlines(), start=1):
@@ -1027,19 +1305,21 @@ def validate_service(
     config: AppConfig,
     *,
     root: Path,
+    verify_manual_match: bool = True,
+    check_manual_exclusions: bool = True,
     extra_checks: Callable[[Mapping[str, Sequence[Rule]], Path], list[str]] | None = None,
 ) -> tuple[list[str], dict[str, list[Rule]]]:
     errors: list[str] = []
     rules_by_scope: dict[str, list[Rule]] = {}
+    updated_by_scope: dict[str, str] = {}
     required = [
         root / config.manual_relative,
         root / config.excluded_relative,
-        root / config.candidates_relative,
         *(root / relative for relative in config.readme_relatives),
         *(root / spec.relative_path for spec in config.outputs),
-        root / "rule" / "QuantumultX" / "Bybit" / "Bybit.list",
-        root / "rule" / "QuantumultX" / "ClubSim" / "ClubSim.list",
     ]
+    if config.candidates_relative:
+        required.append(root / config.candidates_relative)
     for path in required:
         if not path.is_file():
             errors.append(f"{path}: required file is missing")
@@ -1058,6 +1338,7 @@ def validate_service(
             policy=config.policy,
             expected_name=spec.name,
             expected_description=spec.description,
+            expected_source=spec.source,
         )
         errors.extend(f"{path}: {error}" for error in file_errors)
         if len(rules) < spec.minimum_rules:
@@ -1066,41 +1347,45 @@ def validate_service(
             )
         rules_by_scope[spec.scope] = rules
         updated = extract_updated(text)
+        updated_by_scope[spec.scope] = updated
         if not re.fullmatch(
             r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC", updated
         ):
             errors.append(f"{path}: invalid UPDATED timestamp {updated!r}")
 
     allowed_scopes = {spec.scope for spec in config.outputs}
-    candidate_path = root / config.candidates_relative
-    if candidate_path.is_file():
-        errors.extend(
-            validate_candidate_tsv(
-                candidate_path,
-                allowed_scopes | set(config.candidate_scopes),
+    if config.candidates_relative:
+        candidate_path = root / config.candidates_relative
+        if candidate_path.is_file():
+            errors.extend(
+                validate_candidate_tsv(
+                    candidate_path,
+                    allowed_scopes | set(config.candidate_scopes),
+                )
             )
-        )
     try:
         manual_entries = parse_manual(
-            _read_utf8(root / config.manual_relative), allowed_scopes
+            read_utf8(root / config.manual_relative), allowed_scopes
         )
-        exclusions = parse_exclusions(_read_utf8(root / config.excluded_relative))
-        approved_by_scope = {
-            scope: process_rules(
-                entry.rule for entry in manual_entries if entry.scope == scope
-            )
-            for scope in allowed_scopes
-        }
-        for scope, approved in approved_by_scope.items():
-            if rules_by_scope.get(scope) != approved:
-                errors.append(
-                    f"{config.policy} {scope}: formal rules do not match approved manual data"
+        exclusions = parse_exclusions(read_utf8(root / config.excluded_relative))
+        if verify_manual_match:
+            approved_by_scope = {
+                scope: process_rules(
+                    entry.rule for entry in manual_entries if entry.scope == scope
                 )
-        for entry in manual_entries:
-            if is_excluded(entry.rule, exclusions):
-                errors.append(
-                    f"approved rule is excluded: {entry.rule.kind},{entry.rule.value}"
-                )
+                for scope in allowed_scopes
+            }
+            for scope, approved in approved_by_scope.items():
+                if rules_by_scope.get(scope) != approved:
+                    errors.append(
+                        f"{config.policy} {scope}: formal rules do not match approved manual data"
+                    )
+        if check_manual_exclusions:
+            for entry in manual_entries:
+                if is_excluded(entry.rule, exclusions):
+                    errors.append(
+                        f"approved rule is excluded: {entry.rule.kind},{entry.rule.value}"
+                    )
     except RuleError as exc:
         errors.append(f"approved data: {exc}")
 
@@ -1113,15 +1398,16 @@ def validate_service(
         except UnicodeDecodeError:
             continue
         for spec in config.outputs:
-            rules = rules_by_scope.get(spec.scope, [])
+            if spec.scope not in rules_by_scope:
+                continue
+            rules = rules_by_scope[spec.scope]
             count_marker = (
-                f"<!-- {spec.count_marker}_START -->{_count_text(rules)}"
+                f"<!-- {spec.count_marker}_START -->{count_text(rules)}"
                 f"<!-- {spec.count_marker}_END -->"
             )
             if count_marker not in text:
                 errors.append(f"{path}: count marker mismatch for {spec.name}")
-            rule_text = (root / spec.relative_path).read_text(encoding="utf-8")
-            updated = extract_updated(rule_text)
+            updated = updated_by_scope.get(spec.scope, "")
             updated_marker = (
                 f"<!-- {spec.updated_marker}_START -->{updated}"
                 f"<!-- {spec.updated_marker}_END -->"
@@ -1134,14 +1420,13 @@ def validate_service(
             if raw_url not in text:
                 errors.append(f"{path}: missing real Raw URL {raw_url}")
         errors.extend(validate_markdown_links(path, root))
-        for issue in find_privacy_issues(text):
-            errors.append(f"{path}: region-specific or personal wording: {issue}")
 
-    public_suffixes = {".md", ".list", ".txt", ".tsv", ".py", ".yml", ".yaml"}
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix.casefold() not in public_suffixes:
-            continue
-        if any(part in {".git", ".codex-tools", "__pycache__"} for part in path.parts):
+    scan_paths: list[Path] = list(dict.fromkeys([
+        *required,
+        *(root / relative for relative in config.service_files),
+    ]))
+    for path in scan_paths:
+        if not path.is_file() or path.suffix.casefold() not in PUBLIC_SCAN_SUFFIXES:
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -1149,6 +1434,11 @@ def validate_service(
             continue
         for finding in find_sensitive(text):
             errors.append(f"{path}: contains possible {finding}")
+        if path.suffix.casefold() in NON_CODE_PUBLIC_SUFFIXES:
+            for placeholder in find_placeholders(text):
+                errors.append(f"{path}: contains placeholder {placeholder!r}")
+            for issue in find_privacy_issues(text):
+                errors.append(f"{path}: region-specific or personal wording: {issue}")
 
     if extra_checks:
         errors.extend(extra_checks(rules_by_scope, root))

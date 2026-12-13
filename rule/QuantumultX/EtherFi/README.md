@@ -8,7 +8,7 @@ Quantumult X 常规分流根据请求域名和 IP 地址匹配，不会真正识
 
 ## 当前规则
 
-- 主规则：<!-- ETHERFI_MAIN_COUNTS_START -->1 条（HOST 0，HOST-SUFFIX 1，IP-CIDR 0，IP6-CIDR 0）<!-- ETHERFI_MAIN_COUNTS_END -->
+- 主规则：<!-- ETHERFI_MAIN_COUNTS_START -->1 条（HOST 0，HOST-SUFFIX 1）<!-- ETHERFI_MAIN_COUNTS_END -->
 - 更新时间：<!-- ETHERFI_MAIN_UPDATED_START -->2026-07-29 06:31:42 UTC<!-- ETHERFI_MAIN_UPDATED_END -->
 - Raw：[EtherFi.list](https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/EtherFi/EtherFi.list)
 
@@ -25,17 +25,11 @@ Quantumult X 常规分流根据请求域名和 IP 地址匹配，不会真正识
 7. 官方网站及 Web App 公开静态代码中的主机引用
 8. [Ether.fi 治理站](https://governance.ether.fi/)（核心发现来源，由[官方治理文档](https://etherfi.gitbook.io/gov)直接链接）
 
-截至当前调研时间，v2fly/domain-list-community、MetaCubeX/meta-rules-dat 和 blackmatrix7/ios_rule_script 均没有可直接使用的 Ether.fi 专用规则文件。因此更新器以公开官方页面的实时可用性和身份标记作为上游安全检查，正式输出仍只来自人工批准文件。
+截至当前调研时间，v2fly/domain-list-community、MetaCubeX/meta-rules-dat 和 blackmatrix7/ios_rule_script 均没有可直接使用的 Ether.fi 专用规则文件。因此正式规则直接由人工批准文件 `data/etherfi_manual_domains.txt` 确定性生成，不在定时构建中抓取容易触发 429 的官网页面。
 
-## 自动更新来源与容错
+## 自动维护与安全保护
 
-定时更新请求治理站、Help Center 两个核心来源和可选 GitBook 文档入口。2026-10-27 核实：官网首页连续五周定时请求返回 HTTP 429；官方治理文档直接链接的 `https://governance.ether.fi/` 返回 HTTP 200、无跳转，并通过现有 HTML 身份检查，因此替换首页作为核心来源。此观测用于确认官方域名，不代表交易接口或账户功能的可用性检查。
-
-不再定时请求首页及同站的 Stake、Liquid、Cash 营销页面。多个官方页面可以共同确认同一个 `HOST-SUFFIX,ether.fi`；来源成功门槛与最终正式规则数量分开计算，不会为凑数量生成父域已覆盖的精确 HOST。
-
-单个来源遇到 HTTP 403、408、429、5xx、超时、临时 DNS/TLS 错误或不完整响应时，更新器最多尝试 3 次，然后记录 warning 并跳过。`Retry-After` 最多等待 10 秒，超过上限会直接跳过该来源。继续生成前至少需要 2 个官方来源成功、其中至少 1 个为核心来源，并且去重后至少保留 1 条有效 observation。
-
-所有核心来源失败、成功来源不足、observation 不足、人工批准数据缺失或正式输出异常减少时，更新会失败且不会写入文件。现有 `EtherFi.list` 及其 `UPDATED` 时间会保持不变。
+更新脚本离线读取 `data/etherfi_manual_domains.txt` 与 `data/etherfi_excluded_domains.txt`，校验共享根域黑名单、冲突项与数量下限后原子写入正式文件；规则正文不变时保留原 `UPDATED` 时间，不会为凑数量生成父域已覆盖的精确 HOST。
 
 ## 分类结果
 
@@ -87,7 +81,7 @@ python3 scripts/update_etherfi_quantumultx.py --check
 python3 scripts/validate_etherfi_rules.py
 ```
 
-更新脚本支持 `--check`、`--dry-run` 和 `--verbose`，具有网络超时、异常响应拒绝、数量下限、异常减少保护及原子写入。候选 TSV 只用于审查，不会自动进入正式规则。
+更新脚本支持 `--check`、`--dry-run` 和 `--verbose`，具有冲突检查、数量下限、异常减少保护及原子写入。候选 TSV 只用于审查，不会自动进入正式规则。
 
 `.github/workflows/update-etherfi-quantumultx.yml` 每周独立检查 Ether.fi 项目，也支持手动触发。只有测试、更新与验证全部成功且正式文件确有变化时才会提交。
 

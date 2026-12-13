@@ -13,7 +13,7 @@
 | 开发者 | CCA LABS / CCA LABS - FZCO |
 | 官方网站 | [coca.xyz](https://www.coca.xyz/) |
 
-主规则：[COCA.list](https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/COCA/COCA.list)（<!-- COCA_MAIN_COUNTS_START -->2 条（HOST 1，HOST-SUFFIX 1，IP-CIDR 0，IP6-CIDR 0）<!-- COCA_MAIN_COUNTS_END -->）
+主规则：[COCA.list](https://raw.githubusercontent.com/bluelittlerain/quantumultx-app-rules/main/rule/QuantumultX/COCA/COCA.list)（<!-- COCA_MAIN_COUNTS_START -->2 条（HOST 1，HOST-SUFFIX 1）<!-- COCA_MAIN_COUNTS_END -->）
 
 当前更新时间：<!-- COCA_MAIN_UPDATED_START -->2026-08-02 03:04:04 UTC<!-- COCA_MAIN_UPDATED_END -->。
 
@@ -100,9 +100,7 @@ python3 scripts/validate_coca_rules.py
 
 ## 更新与提交新域名
 
-[update_coca_quantumultx.py](../../../scripts/update_coca_quantumultx.py) 读取官网、文档、帮助中心三个核心来源作为健康观测。原可选状态源先跳转至 `cocaxyz.statuspage.io`，再跳转至 `/inactive`；该页面仅允许团队成员查看，不能提供公开状态证据，因此当前不配置可选来源。外部跳转白名单没有扩大，`statuspage.io` 及其租户未加入正式规则；`coca.xyz` 父域规则也不会覆盖外部跳转终点。
-
-单个来源的临时网络错误在有限重试后记录 warning 并跳过，异常 HTML 同样被拒绝。继续更新仍须至少 2 个来源成功、至少 2 个核心来源成功，并获得至少 2 条去重 observation；低于门槛、人工批准数据缺失或正式数量异常下降都会中止写入。正式正文只由人工批准数据生成，写入采用原子替换，正文不变时保留原更新时间。`wwallet.app.link` 是人工批准的精确租户，维护时应定期复核其 Apple 与 Android 公开关联文件，再决定保留、变更或移除。
+[update_coca_quantumultx.py](../../../scripts/update_coca_quantumultx.py) 直接由本地人工批准文件 [coca_manual_domains.txt](../../../data/coca_manual_domains.txt) 与排除文件 [coca_excluded_domains.txt](../../../data/coca_excluded_domains.txt) 确定性生成正式规则，不再在定时任务中抓取官网页面。人工批准数据缺失、与排除表冲突或正式数量异常下降都会中止写入；写入采用原子替换，正文不变时保留原更新时间。`wwallet.app.link` 是人工批准的精确租户，维护时应定期复核其 Apple 与 Android 公开关联文件，再决定保留、变更或移除。
 
 [GitHub Actions 工作流](../../../.github/workflows/update-coca-quantumultx.yml) 每周运行测试、更新和验证，仅在批准数据导致真实文件变化时提交。提交新域名时应提供不含私人参数的公开 URL、功能范围、归属证据、误匹配评估，以及为何不能由现有父域覆盖。
 

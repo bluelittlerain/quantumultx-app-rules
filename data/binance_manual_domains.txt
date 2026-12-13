@@ -1,6 +1,4 @@
 # 类型,域名,范围,来源说明
-HOST,zftksc.cdn-settings.appsflyersdk.com,main,current v2fly and MetaCubeX exact Binance AppsFlyer host
-HOST,zftksc.launches.appsflyersdk.com,main,current v2fly and MetaCubeX exact Binance AppsFlyer host
 HOST-SUFFIX,binance.cloud,main,current blackmatrix7 v2fly and MetaCubeX Binance data
 HOST-SUFFIX,binance.com,main,Binance official website and API documentation
 HOST-SUFFIX,binance.me,main,current blackmatrix7 v2fly and MetaCubeX Binance data

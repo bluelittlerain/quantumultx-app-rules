@@ -28,8 +28,8 @@ Quantumult X 常规分流按照请求的目标域名和 IP 匹配，并不是真
 
 ## 当前更新时间与数量
 
-- 主规则：<!-- BING_MAIN_COUNTS_START -->5 条（HOST 0，HOST-SUFFIX 5，IP-CIDR 0，IP6-CIDR 0）<!-- BING_MAIN_COUNTS_END -->；<!-- BING_MAIN_UPDATED_START -->2026-07-29 04:59:16 UTC<!-- BING_MAIN_UPDATED_END -->
-- AI：<!-- BING_AI_COUNTS_START -->3 条（HOST 1，HOST-SUFFIX 2，IP-CIDR 0，IP6-CIDR 0）<!-- BING_AI_COUNTS_END -->；<!-- BING_AI_UPDATED_START -->2026-07-29 04:59:16 UTC<!-- BING_AI_UPDATED_END -->
+- 主规则：<!-- BING_MAIN_COUNTS_START -->5 条（HOST 0，HOST-SUFFIX 5）<!-- BING_MAIN_COUNTS_END -->；<!-- BING_MAIN_UPDATED_START -->2026-07-29 04:59:16 UTC<!-- BING_MAIN_UPDATED_END -->
+- AI：<!-- BING_AI_COUNTS_START -->3 条（HOST 1，HOST-SUFFIX 2）<!-- BING_AI_COUNTS_END -->；<!-- BING_AI_UPDATED_START -->2026-07-29 04:59:16 UTC<!-- BING_AI_UPDATED_END -->
 
 ## 已确认域名摘要
 
@@ -90,7 +90,7 @@ python3 scripts/validate_bing_rules.py
 
 ## 更新脚本与 GitHub Actions
 
-`scripts/update_bing_quantumultx.py` 检查三个公开上游，拒绝 HTML、空文件与异常数量下降，只从人工批准数据生成正式规则。支持 `--check`、`--dry-run` 和 `--verbose`。
+`scripts/update_bing_quantumultx.py` 直接由人工批准文件 `data/bing_manual_domains.txt` 与排除文件 `data/bing_excluded_domains.txt` 确定性生成正式规则，拒绝冲突项与异常数量下降。支持 `--check`、`--dry-run` 和 `--verbose`。
 
 `.github/workflows/update-bing-quantumultx.yml` 每周独立测试、更新和验证 Bing 文件，只在真实变化时提交。
 

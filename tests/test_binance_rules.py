@@ -7,15 +7,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "tests"))
 
 import quantumultx_rule_utils as utils  # noqa: E402
 import update_binance_quantumultx as updater  # noqa: E402
-from rule_test_helpers import CommonRuleTestsMixin  # noqa: E402
-
-
-class CommonBinanceRuleTests(CommonRuleTestsMixin, unittest.TestCase):
-    config = updater.CONFIG
+import validate_binance_rules as validator  # noqa: E402
 
 
 class BinanceScopeTests(unittest.TestCase):
@@ -34,16 +29,20 @@ class BinanceScopeTests(unittest.TestCase):
         main = {entry.rule.value for entry in self.entries if entry.scope == "main"}
         self.assertFalse(any(value.startswith("binancezh.") for value in main))
 
-    def test_shared_appsflyer_suffix_is_rejected(self) -> None:
-        for value in ("appsflyer.com", "appsflyersdk.com"):
-            with self.assertRaises(utils.SafetyError):
-                utils.process_rules([utils.Rule("HOST-SUFFIX", value)])
-
-    def test_exact_appsflyer_host_is_allowed(self) -> None:
-        rule = utils.Rule(
-            "HOST", "zftksc.cdn-settings.appsflyersdk.com"
+    def test_appsflyer_domains_are_excluded(self) -> None:
+        values = {entry.rule.value for entry in self.entries}
+        self.assertFalse(
+            any(
+                utils.matches_root(value, "appsflyer.com")
+                or utils.matches_root(value, "appsflyersdk.com")
+                for value in values
+            )
         )
-        self.assertEqual(utils.process_rules([rule]), [rule])
+        errors = validator.extra_checks(
+            {"main": [utils.Rule("HOST", "zftksc.launches.appsflyersdk.com")]},
+            ROOT,
+        )
+        self.assertTrue(errors)
 
     def test_unverified_appsflayer_is_not_approved(self) -> None:
         values = {entry.rule.value for entry in self.entries}

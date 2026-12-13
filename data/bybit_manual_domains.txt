@@ -1,6 +1,18 @@
-# 类型,域名,来源说明
-# 人工确认项会与自动上游合并；自动更新不会删除这些行。
-HOST,bybit-exchange.github.io,Bybit 官方 V5 API 文档站
-HOST-SUFFIX,bybit.com,Bybit 官方主站、REST API 与 WebSocket 文档
-HOST-SUFFIX,bytick.com,Bybit 官方 V5 API 主网备用端点
-HOST-SUFFIX,bybick.com,Bybit 官方 V5 API Rate Limit 文档列出的 API 根域
+# 类型,域名,范围,来源说明
+# main 范围项会与 MetaCubeX 自动上游合并；regional 范围项生成可选 Bybit-Regional.list。
+HOST,bybit-exchange.github.io,main,Bybit 官方 V5 API 文档站
+HOST-SUFFIX,bybit.com,main,Bybit 官方主站、REST API 与 WebSocket 文档
+HOST-SUFFIX,bytick.com,main,Bybit 官方 V5 API 主网备用端点
+HOST-SUFFIX,bybick.com,main,Bybit 官方 V5 API Rate Limit 文档列出的 API 根域
+HOST,api-testnet.manepa.jp,regional,Bybit 日本官方 V5 API 测试网端点
+HOST,api.manepa.jp,regional,Bybit 日本官方 V5 API 主网端点
+HOST,stream.manepa.jp,regional,Bybit 日本官方 WebSocket 端点
+HOST,www.manepa.jp,regional,Bybit 日本官方站点精确主机
+HOST-SUFFIX,bybit-tr.com,regional,Bybit 土耳其独立地区服务
+HOST-SUFFIX,bybit.ae,regional,Bybit 阿联酋独立地区服务
+HOST-SUFFIX,bybit.eu,regional,Bybit EEA 独立地区服务
+HOST-SUFFIX,bybit.id,regional,Bybit 印尼独立地区服务
+HOST-SUFFIX,bybit.kz,regional,Bybit 哈萨克斯坦独立地区服务
+HOST-SUFFIX,bybit.nl,regional,Bybit 荷兰独立地区服务
+HOST-SUFFIX,bybit.tr,regional,Bybit 土耳其独立地区服务
+HOST-SUFFIX,bybitgeorgia.ge,regional,Bybit 格鲁吉亚独立地区服务

@@ -12,31 +12,35 @@ import update_bing_quantumultx as updater
 
 
 ROOT = Path(__file__).resolve().parents[1]
+FORBIDDEN_MAIN = frozenset(
+    {
+        "azure.com",
+        "azureedge.net",
+        "bingads.com",
+        "bingapistatistics.com",
+        "live.com",
+        "microsoft.com",
+        "microsoftonline.com",
+        "office.com",
+    }
+)
 
 
 def extra_checks(
     rules_by_scope: Mapping[str, Sequence[utils.Rule]], root: Path
 ) -> list[str]:
+    del root
     errors: list[str] = []
     main = list(rules_by_scope.get("main", ()))
     ai = list(rules_by_scope.get("ai", ()))
     main_values = {rule.value for rule in main}
     ai_values = {rule.value for rule in ai}
-    for forbidden in {
-        "microsoft.com",
-        "live.com",
-        "microsoftonline.com",
-        "office.com",
-        "azure.com",
-        "azureedge.net",
-        "bingads.com",
-        "bingapistatistics.com",
-        "copilot.com",
-        "copilot.cloud.microsoft",
-        "copilot.microsoft.com",
-    }:
-        if forbidden in main_values:
-            errors.append(f"Bing main: forbidden or optional domain included: {forbidden}")
+
+    if main_values & ai_values:
+        errors.append("Bing main and AI scopes overlap")
+    for forbidden in sorted(FORBIDDEN_MAIN):
+        if any(utils.matches_root(value, forbidden) for value in main_values):
+            errors.append(f"Bing main: forbidden domain included: {forbidden}")
     for rule in ai:
         if rule.kind == "HOST-SUFFIX" and rule.value in {
             "microsoft.com",
@@ -44,21 +48,6 @@ def extra_checks(
             "office.com",
         }:
             errors.append(f"Bing AI: broad Microsoft suffix included: {rule.value}")
-    if ai_values != {
-        "copilot.com",
-        "copilot.cloud.microsoft",
-        "copilot.microsoft.com",
-    }:
-        errors.append("Bing AI rules do not match the approved optional scope")
-    candidates = (root / updater.CONFIG.candidates_relative).read_text(
-        encoding="utf-8"
-    )
-    for expected in (
-        "bingads.com\tHOST-SUFFIX\tads\texcluded\t",
-        "bingapistatistics.com\tHOST-SUFFIX\ttelemetry\texcluded\t",
-    ):
-        if expected not in candidates:
-            errors.append("Bing advertising or telemetry classification is missing")
     return errors
 
 

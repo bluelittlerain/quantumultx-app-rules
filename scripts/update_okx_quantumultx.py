@@ -9,12 +9,6 @@ from quantumultx_rule_utils import AppConfig, OutputSpec, run_update_cli
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = AppConfig(
     policy="OKX",
-    upstream_urls=(
-        "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/okx",
-        "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/okx.yaml",
-        "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/QuantumultX/OKX/OKX.list",
-    ),
-    minimum_upstream_rules=7,
     manual_relative="data/okx_manual_domains.txt",
     excluded_relative="data/okx_excluded_domains.txt",
     candidates_relative="data/okx_candidates.tsv",
@@ -44,7 +38,12 @@ CONFIG = AppConfig(
             updated_marker="OKX_WEB3_UPDATED",
         ),
     ),
-    user_agent_component="okx-updater",
+    service_files=(
+        "scripts/update_okx_quantumultx.py",
+        "scripts/validate_okx_rules.py",
+        "tests/test_okx_rules.py",
+        ".github/workflows/update-okx-quantumultx.yml",
+    ),
 )
 
 

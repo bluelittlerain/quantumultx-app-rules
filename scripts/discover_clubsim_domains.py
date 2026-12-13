@@ -8,7 +8,6 @@ import dataclasses
 import hashlib
 import html
 import ipaddress
-import os
 import re
 import sys
 import tempfile
@@ -19,6 +18,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
+import quantumultx_rule_utils as utils
 import repository_identity
 
 
@@ -59,75 +59,46 @@ NETWORK_DOMAINS = frozenset(
         "ss.epdg.epc.geo.mnc000.mcc454.pub.3gppnetwork.org",
     }
 )
-SHARED_ROOTS = frozenset(
+SHARED_ROOTS = utils.SHARED_ROOTS | frozenset(
     {
-        "akamai.net",
-        "akamaiedge.net",
         "1010-lifestyle.com",
         "1010.com.hk",
-        "amazon.com",
-        "amazonaws.com",
-        "apple.com",
         "appgallery.huawei.com",
-        "appsflyer.com",
         "bing.com",
         "bit.ly",
         "cahk.hk",
         "cdn-apple.com",
         "citibank.com.hk",
-        "cloudflare.com",
-        "cloudfront.net",
         "digitpepper.com",
-        "doubleclick.net",
-        "facebook.com",
-        "facebook.net",
         "fb.me",
-        "firebaseapp.com",
-        "firebaseio.com",
         "feross.org",
         "github.io",
         "github.com",
         "goo.gl",
-        "google-analytics.com",
-        "google.com",
-        "googleapis.com",
-        "googleusercontent.com",
-        "googletagmanager.com",
-        "gstatic.com",
         "hkcsl-5g.com",
         "hkcsl.com",
         "hkt.com",
         "hktcare.com",
-        "icloud.com",
         "instagram.com",
         "i-guard.hk",
         "klook.com",
-        "mastercard.com",
         "momentjs.com",
         "mozilla.org",
-        "mzstatic.com",
         "nowe.com",
         "nowe.hk",
         "nxtomo.com",
         "nxtomogames.com",
         "onelink.to",
-        "onesignal.com",
-        "page.link",
-        "paypal.com",
         "pccw.com",
         "play.google.com",
         "reactjs.org",
         "recaptcha.net",
-        "sentry.io",
-        "stripe.com",
         "tapngo.com.hk",
         "theclub.com.hk",
         "unimhk.com",
         "valueplatforms.com",
-        "visa.com",
         "viu.com",
         "w3.org",
-        "whatsapp.com",
         "youtube.com",
         "youtube-nocookie.com",
     }
@@ -382,24 +353,22 @@ def fetch_text(url: str) -> tuple[str, str, str]:
         },
     )
     try:
-        with urllib.request.urlopen(
-            request, timeout=NETWORK_TIMEOUT_SECONDS
-        ) as response:
-            data = response.read(MAX_TEXT_BYTES + 1)
-            final_url = response.geturl()
-            content_type = response.headers.get_content_type()
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        response = utils.fetch_response(
+            request,
+            timeout=NETWORK_TIMEOUT_SECONDS,
+            maximum_bytes=MAX_TEXT_BYTES,
+        )
+    except utils.UpstreamError as exc:
         raise DiscoveryError(
             f"Unable to fetch public source {sanitize_url(url)}: {exc}"
         ) from exc
-    if len(data) > MAX_TEXT_BYTES:
-        raise DiscoveryError(f"Public text source is unexpectedly large: {url}")
     try:
-        text = data.decode("utf-8")
+        text = response.payload.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise DiscoveryError(f"Public source is not UTF-8: {url}") from exc
-    validate_public_text(text, final_url, content_type)
-    return text, final_url, content_type
+    content_type = response.content_type.split(";", 1)[0].strip().casefold()
+    validate_public_text(text, response.final_url, content_type)
+    return text, response.final_url, content_type
 
 
 def parse_community_rules(text: str, source: str) -> list[Candidate]:
@@ -635,36 +604,47 @@ def download_and_inspect_apk(url: str = OFFICIAL_APK_URL) -> ApkReport:
         },
     )
     try:
-        response = urllib.request.urlopen(request, timeout=NETWORK_TIMEOUT_SECONDS)
+        with urllib.request.urlopen(
+            request, timeout=NETWORK_TIMEOUT_SECONDS
+        ) as response:
+            final_url = response.geturl()
+            final_host = urllib.parse.urlsplit(final_url).hostname
+            if final_host not in {"clubsim.com.hk", "www.clubsim.com.hk"}:
+                raise DiscoveryError(
+                    "Official APK redirected outside the Club Sim domain"
+                )
+            content_length = response.headers.get("Content-Length")
+            if content_length:
+                try:
+                    advertised_size = int(content_length)
+                except ValueError as exc:
+                    raise DiscoveryError(
+                        f"Official APK returned invalid Content-Length: {content_length!r}"
+                    ) from exc
+                if advertised_size > MAX_APK_BYTES:
+                    raise DiscoveryError(
+                        "Official APK exceeds the configured size limit"
+                    )
+
+            with tempfile.TemporaryDirectory(prefix="clubsim-apk-") as temp_dir:
+                apk_path = Path(temp_dir) / "clubsim.apk"
+                size = 0
+                with apk_path.open("wb") as output:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        size += len(chunk)
+                        if size > MAX_APK_BYTES:
+                            raise DiscoveryError(
+                                "Official APK exceeded the size limit"
+                            )
+                        output.write(chunk)
+                if not size:
+                    raise DiscoveryError("Official APK download was empty")
+                return inspect_apk_file(apk_path, final_url)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise DiscoveryError(f"Unable to download official APK: {exc}") from exc
-    final_url = response.geturl()
-    final_host = urllib.parse.urlsplit(final_url).hostname
-    if final_host not in {"clubsim.com.hk", "www.clubsim.com.hk"}:
-        response.close()
-        raise DiscoveryError("Official APK redirected outside the Club Sim domain")
-    content_length = response.headers.get("Content-Length")
-    if content_length and int(content_length) > MAX_APK_BYTES:
-        response.close()
-        raise DiscoveryError("Official APK exceeds the configured size limit")
-
-    with tempfile.TemporaryDirectory(prefix="clubsim-apk-") as temp_dir:
-        apk_path = Path(temp_dir) / "clubsim.apk"
-        size = 0
-        with apk_path.open("wb") as output:
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                size += len(chunk)
-                if size > MAX_APK_BYTES:
-                    response.close()
-                    raise DiscoveryError("Official APK exceeded the size limit")
-                output.write(chunk)
-        response.close()
-        if not size:
-            raise DiscoveryError("Official APK download was empty")
-        return inspect_apk_file(apk_path, final_url)
 
 
 def merge_apk_candidates(
@@ -702,22 +682,7 @@ def render_candidates(candidates: Sequence[Candidate]) -> str:
 
 
 def atomic_write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_name, path)
-    except BaseException:
-        try:
-            os.unlink(temp_name)
-        except FileNotFoundError:
-            pass
-        raise
+    utils.atomic_write(path, content)
 
 
 def resolve_output(value: str | None) -> Path:

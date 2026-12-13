@@ -4,8 +4,8 @@ akamaiedge.net,shared CDN root used by unrelated services
 amazonaws.com,shared cloud root used by unrelated services
 apple.com,shared Apple service root
 appsflayer.com,unverified misspelling present only in an older community rule
-appsflyer.com,shared attribution root; only approved exact Binance hosts are allowed
-appsflyersdk.com,shared attribution SDK root; only approved exact Binance hosts are allowed
+appsflyer.com,shared attribution SDK root; excluded to avoid analytics traffic
+appsflyersdk.com,shared attribution SDK root; excluded to avoid analytics traffic
 binance.cc,current ownership or global App use is not sufficiently confirmed
 binance.co,current ownership or global App use is not sufficiently confirmed
 binance.info,current global App use is not sufficiently confirmed
@@ -41,3 +41,5 @@ saasexch.com,possible exchange SaaS infrastructure not confirmed as Binance-excl
 saasexch.info,possible exchange SaaS infrastructure not confirmed as Binance-exclusive
 saasexch.io,possible exchange SaaS infrastructure not confirmed as Binance-exclusive
 sentry.io,shared error-monitoring root
+zftksc.cdn-settings.appsflyersdk.com,Binance AppsFlyer attribution host; excluded to keep core rules free of analytics
+zftksc.launches.appsflyersdk.com,Binance AppsFlyer attribution host; excluded to keep core rules free of analytics

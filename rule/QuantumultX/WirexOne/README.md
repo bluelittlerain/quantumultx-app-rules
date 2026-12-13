@@ -28,7 +28,7 @@ Wirex One 是新应用，Classic Wirex 是单独的旧版应用：
 
 ## 覆盖范围与规则数量
 
-当前主规则为 <!-- WIREXONE_MAIN_COUNTS_START -->2 条（HOST 1，HOST-SUFFIX 1，IP-CIDR 0，IP6-CIDR 0）<!-- WIREXONE_MAIN_COUNTS_END -->，更新时间为 <!-- WIREXONE_MAIN_UPDATED_START -->2026-08-02 00:24:14 UTC<!-- WIREXONE_MAIN_UPDATED_END -->。
+当前主规则为 <!-- WIREXONE_MAIN_COUNTS_START -->2 条（HOST 1，HOST-SUFFIX 1）<!-- WIREXONE_MAIN_COUNTS_END -->，更新时间为 <!-- WIREXONE_MAIN_UPDATED_START -->2026-08-02 00:24:14 UTC<!-- WIREXONE_MAIN_UPDATED_END -->。
 
 | 正式规则 | 分类 | 依据与范围 |
 |---|---|---|
@@ -160,7 +160,7 @@ Quantumult X 常规分流按照请求的目标域名和 IP 匹配，并不是真
 
 ## 更新脚本与 GitHub Actions
 
-[update_wirexone_quantumultx.py](../../../scripts/update_wirexone_quantumultx.py) 使用 Python 标准库审查无需登录的官方公开页面，并将观察结果与人工批准项分离。候选项不会自动进入正式规则。脚本支持：
+[update_wirexone_quantumultx.py](../../../scripts/update_wirexone_quantumultx.py) 使用 Python 标准库直接由本地人工批准文件与排除文件确定性生成正式规则，不在定时任务中抓取官网 HTML。候选项不会自动进入正式规则。脚本支持：
 
 ```bash
 python3 scripts/update_wirexone_quantumultx.py --check
@@ -168,7 +168,7 @@ python3 scripts/update_wirexone_quantumultx.py --dry-run
 python3 scripts/update_wirexone_quantumultx.py --verbose
 ```
 
-它设置超时和 User-Agent，拒绝 HTML 错误页、空响应、错误身份页面、外部重定向、异常数量下降，并采用原子写入。只有规则正文变化才更新时间；网络失败不会清空当前规则。
+它拒绝共享根域、与排除表冲突的条目及异常数量下降，并采用原子写入；只有规则正文变化才更新时间。
 
 [update-wirexone-quantumultx.yml](../../../.github/workflows/update-wirexone-quantumultx.yml) 每周四 05:43 UTC 运行，也支持手动触发。工作流先测试、更新和验证，仅在批准的 Wirex One 生成文件或根索引确有变化时提交 `chore: update Wirex One QuantumultX rules`，不使用私人 Secret。
 

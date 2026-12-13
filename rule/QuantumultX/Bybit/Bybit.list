@@ -1,13 +1,15 @@
 # NAME: Bybit
+# DESCRIPTION: Bybit official app and service domain rules
 # AUTHOR: bluelittlerain
 # REPO: https://github.com/bluelittlerain/quantumultx-app-rules
 # SOURCE: Bybit official documentation, MetaCubeX/meta-rules-dat
-# UPDATED: 2026-12-07 13:35:06 UTC
+# UPDATED: 2026-12-13 06:37:59 UTC
 # HOST: 2
-# HOST-SUFFIX: 19
+# HOST-SUFFIX: 18
 # IP-CIDR: 0
 # IP6-CIDR: 0
-# TOTAL: 21
+# TOTAL: 20
+
 HOST,bybit-exchange.github.io,Bybit
 HOST,bybit.ada.support,Bybit
 HOST-SUFFIX,byabcde.com,Bybit
@@ -28,4 +30,3 @@ HOST-SUFFIX,bymj.io,Bybit
 HOST-SUFFIX,bytick.com,Bybit
 HOST-SUFFIX,ffbbbdc6d3c353211fe2ba39c9f744cd.com,Bybit
 HOST-SUFFIX,ffe390afd658c19dcbf707e0597b846d.de,Bybit
-HOST-SUFFIX,wsot2022.com,Bybit

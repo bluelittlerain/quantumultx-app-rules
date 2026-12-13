@@ -14,8 +14,8 @@ Club Sim 月费服务使用独立 App（公开商店资料显示 Android 包名�
 
 ## 规则文件与数量
 
-- 主 App 规则：<!-- CLUBSIM_MAIN_COUNTS_START -->2 条（HOST 1，HOST-SUFFIX 1，IP-CIDR 0，IP6-CIDR 0）<!-- CLUBSIM_MAIN_COUNTS_END -->
-- 可选网络规则：<!-- CLUBSIM_NETWORK_COUNTS_START -->5 条（HOST 5，HOST-SUFFIX 0，IP-CIDR 0，IP6-CIDR 0）<!-- CLUBSIM_NETWORK_COUNTS_END -->
+- 主 App 规则：<!-- CLUBSIM_MAIN_COUNTS_START -->2 条（HOST 1，HOST-SUFFIX 1）<!-- CLUBSIM_MAIN_COUNTS_END -->
+- 可选网络规则：<!-- CLUBSIM_NETWORK_COUNTS_START -->5 条（HOST 5，HOST-SUFFIX 0）<!-- CLUBSIM_NETWORK_COUNTS_END -->
 - 主规则更新时间：<!-- CLUBSIM_MAIN_UPDATED_START -->2026-07-28 14:36:07 UTC<!-- CLUBSIM_MAIN_UPDATED_END -->
 - Network 更新时间：<!-- CLUBSIM_NETWORK_UPDATED_START -->2026-07-28 14:36:07 UTC<!-- CLUBSIM_NETWORK_UPDATED_END -->
 
@@ -148,14 +148,13 @@ python3 scripts/update_clubsim_quantumultx.py --verbose
 验证：
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -p "test_clubsim_rules.py" -v
 python3 scripts/validate_clubsim_rules.py
-python3 scripts/validate_bybit_rules.py
 ```
 
-更新脚本只从 [clubsim_manual_domains.txt](../../../data/clubsim_manual_domains.txt) 和 [clubsim_network_domains.txt](../../../data/clubsim_network_domains.txt) 读取已批准数据生成正式规则。社区文件只在 discovery 阶段作为可选佐证：单个或全部社区来源出现 404、5xx、空响应、HTML 错误页或 timeout 时会记录 warning，不会删除已批准规则。官方公开页检查失败、已批准数据为空或非法、数量异常下降、候选泄漏到正式规则或共享根域名进入正式文件仍会使验证失败。规则正文不变时保留 `UPDATED` 时间。
+更新脚本只从 [clubsim_manual_domains.txt](../../../data/clubsim_manual_domains.txt) 读取已批准数据（按 `prepaid-app` 与 `network` scope 分别生成 `ClubSim.list` 与 `ClubSim-Network.list`）。`scripts/discover_clubsim_domains.py` 作为按需手动发现工具保留，不阻塞每周定时构建；已批准数据为空或非法、与排除表冲突、数量异常下降、或共享根域名进入正式文件会使更新或验证失败。规则正文不变时保留 `UPDATED` 时间。
 
-[GitHub Actions 工作流](../../../.github/workflows/update-clubsim-quantumultx.yml)每周使用 UTC 定时，也支持手动运行。它依次运行完整单元测试、发现检查、规则生成、ClubSim 验证和现有 Bybit 验证，只在生成文件真实变化时提交 `chore: update ClubSim QuantumultX rules`。
+[GitHub Actions 工作流](../../../.github/workflows/update-clubsim-quantumultx.yml)每周使用 UTC 定时，也支持手动运行。它通过统一可复用工作流依次运行单元测试、规则生成与 ClubSim 验证，只在生成文件真实变化时提交 `chore: update ClubSim QuantumultX rules`。
 
 ## 隐私与合规
 
