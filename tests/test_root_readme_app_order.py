@@ -19,12 +19,12 @@ class AppEntry:
     main_rule: Path
 
 
-def _available_rules_block(text: str) -> str:
+def _rules_table_block(text: str) -> str:
     match = re.search(
-        r"(?ms)^## Available Rules\s*$\n(?P<body>.*?)(?=^##\s|\Z)", text
+        r"(?ms)^## 规则列表\s*$\n(?P<body>.*?)(?=^##\s|\Z)", text
     )
     if not match:
-        raise AssertionError("README is missing a parseable '## Available Rules' section")
+        raise AssertionError("README is missing a parseable '## 规则列表' section")
     return match.group("body")
 
 
@@ -40,49 +40,34 @@ def _local_rule_path(target: str) -> Path:
 
 
 def parse_available_rules(text: str) -> list[AppEntry]:
-    block = _available_rules_block(text)
-    sections = list(
-        re.finditer(
-            r"(?ms)^### (?P<name>[^\r\n]+?)\s*$\n"
-            r"(?P<body>.*?)(?=^### |\Z)",
-            block,
-        )
-    )
-    if not sections:
-        raise AssertionError("Available Rules contains no application headings")
-
+    block = _rules_table_block(text)
     entries: list[AppEntry] = []
-    for section in sections:
-        display_name = section.group("name").strip()
-        body = section.group("body")
-        directory_match = re.search(
-            r"(?m)^- 目录：\[[^\]]+\]\(rule/QuantumultX/([^/)]+)/\)\s*$",
-            body,
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|") or line.startswith("| 应用") or line.startswith("| ---"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        app_match = re.search(
+            r"\[(?P<name>[^\]]+)\]\(rule/QuantumultX/(?P<dir>[^/)]+)/README\.md\)",
+            cells[0],
         )
-        if not directory_match:
-            raise AssertionError(f"{display_name}: missing canonical directory link")
-        directory = directory_match.group(1)
-
-        main_match = re.search(
-            r"(?m)^- 主规则：\[[^\]]+\]\(([^)]+)\)", body
-        )
+        if not app_match:
+            raise AssertionError(f"invalid app cell: {cells[0]!r}")
+        main_match = re.search(r"\[[^\]]+\]\((?P<url>[^)]+)\)", cells[1])
         if not main_match:
-            raise AssertionError(f"{display_name}: missing main rule link")
-        main_rule = _local_rule_path(main_match.group(1).strip())
-        entries.append(AppEntry(display_name, directory, main_rule))
+            raise AssertionError(f"{app_match.group('name')}: missing main rule link")
+        entries.append(
+            AppEntry(
+                display_name=app_match.group("name").strip(),
+                directory=app_match.group("dir").strip(),
+                main_rule=_local_rule_path(main_match.group("url").strip()),
+            )
+        )
+    if not entries:
+        raise AssertionError("rules table contains no application rows")
     return entries
-
-
-def parse_intro_names(text: str) -> list[str]:
-    preamble = text.split("## Available Rules", 1)[0]
-    match = re.search(r"(?m)^当前提供 (.+?) 等独立规则。\s*$", preamble)
-    if not match:
-        raise AssertionError("README is missing the canonical current-app introduction")
-    return [
-        item.strip()
-        for item in re.split(r"、|\s+和\s+", match.group(1))
-        if item.strip()
-    ]
 
 
 class RootReadmeAppOrderTests(unittest.TestCase):
@@ -127,21 +112,9 @@ class RootReadmeAppOrderTests(unittest.TestCase):
         listed_directories = {entry.directory for entry in self.entries}
         self.assertEqual(listed_directories, formal_directories)
 
-    def test_intro_order_matches_available_rules(self) -> None:
-        names = [entry.display_name for entry in self.entries]
-        self.assertEqual(parse_intro_names(self.text), names)
-
     def test_root_readme_contains_required_sections(self) -> None:
-        for heading in (
-            "## Available Rules",
-            "## Usage",
-            "## Scope and Limitations",
-            "## Privacy",
-            "## Automated Maintenance",
-            "## License",
-        ):
+        for heading in ("## 规则列表", "## 使用方法", "## 说明", "## License"):
             self.assertIn(heading, self.text)
-        self.assertIn("同一个 GitHub 仓库不代表不同 App 的规则被合并", self.text)
 
 
 if __name__ == "__main__":

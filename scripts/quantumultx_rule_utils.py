@@ -718,6 +718,12 @@ def count_text(rules: Sequence[Rule]) -> str:
     return f"{counts['TOTAL']} 条（{'，'.join(parts)}）"
 
 
+def _total_marker(count_marker: str) -> str:
+    if count_marker.endswith("_COUNTS"):
+        return count_marker[: -len("_COUNTS")] + "_TOTAL"
+    return f"{count_marker}_TOTAL"
+
+
 def update_readme_markers(
     text: str,
     output_values: Mapping[str, tuple[OutputSpec, Sequence[Rule], str]],
@@ -726,32 +732,47 @@ def update_readme_markers(
 ) -> str:
     updated_text = text
     for spec, rules, updated in output_values.values():
+        matched_count = False
         count_pattern = re.compile(
             rf"<!-- {re.escape(spec.count_marker)}_START -->.*?"
             rf"<!-- {re.escape(spec.count_marker)}_END -->"
         )
-        count_replacement = (
-            f"<!-- {spec.count_marker}_START -->{count_text(rules)}"
-            f"<!-- {spec.count_marker}_END -->"
-        )
-        if not count_pattern.search(updated_text):
-            raise SafetyError(
-                f"{path}: missing README marker {spec.count_marker}"
+        if count_pattern.search(updated_text):
+            count_replacement = (
+                f"<!-- {spec.count_marker}_START -->{count_text(rules)}"
+                f"<!-- {spec.count_marker}_END -->"
             )
-        updated_text = count_pattern.sub(count_replacement, updated_text)
+            updated_text = count_pattern.sub(count_replacement, updated_text)
+            matched_count = True
+
+        total_marker = _total_marker(spec.count_marker)
+        total_pattern = re.compile(
+            rf"<!-- {re.escape(total_marker)}_START -->.*?"
+            rf"<!-- {re.escape(total_marker)}_END -->"
+        )
+        if total_pattern.search(updated_text):
+            total_replacement = (
+                f"<!-- {total_marker}_START -->{len(rules)}"
+                f"<!-- {total_marker}_END -->"
+            )
+            updated_text = total_pattern.sub(total_replacement, updated_text)
+            matched_count = True
+
+        if not matched_count:
+            raise SafetyError(
+                f"{path}: missing README count marker {spec.count_marker} or {total_marker}"
+            )
+
         updated_pattern = re.compile(
             rf"<!-- {re.escape(spec.updated_marker)}_START -->.*?"
             rf"<!-- {re.escape(spec.updated_marker)}_END -->"
         )
-        updated_replacement = (
-            f"<!-- {spec.updated_marker}_START -->{updated}"
-            f"<!-- {spec.updated_marker}_END -->"
-        )
-        if not updated_pattern.search(updated_text):
-            raise SafetyError(
-                f"{path}: missing README marker {spec.updated_marker}"
+        if updated_pattern.search(updated_text):
+            updated_replacement = (
+                f"<!-- {spec.updated_marker}_START -->{updated}"
+                f"<!-- {spec.updated_marker}_END -->"
             )
-        updated_text = updated_pattern.sub(updated_replacement, updated_text)
+            updated_text = updated_pattern.sub(updated_replacement, updated_text)
     return updated_text
 
 
@@ -1405,14 +1426,30 @@ def validate_service(
                 f"<!-- {spec.count_marker}_START -->{count_text(rules)}"
                 f"<!-- {spec.count_marker}_END -->"
             )
-            if count_marker not in text:
-                errors.append(f"{path}: count marker mismatch for {spec.name}")
+            total_name = _total_marker(spec.count_marker)
+            total_marker = (
+                f"<!-- {total_name}_START -->{len(rules)}"
+                f"<!-- {total_name}_END -->"
+            )
+            has_count_slot = f"<!-- {spec.count_marker}_START -->" in text
+            has_total_slot = f"<!-- {total_name}_START -->" in text
+            if not has_count_slot and not has_total_slot:
+                errors.append(f"{path}: missing count marker for {spec.name}")
+            else:
+                if has_count_slot and count_marker not in text:
+                    errors.append(f"{path}: count marker mismatch for {spec.name}")
+                if has_total_slot and total_marker not in text:
+                    errors.append(f"{path}: total marker mismatch for {spec.name}")
+
             updated = updated_by_scope.get(spec.scope, "")
             updated_marker = (
                 f"<!-- {spec.updated_marker}_START -->{updated}"
                 f"<!-- {spec.updated_marker}_END -->"
             )
-            if updated_marker not in text:
+            has_updated_slot = f"<!-- {spec.updated_marker}_START -->" in text
+            if path.resolve() != (root / "README.md").resolve() and not has_updated_slot:
+                errors.append(f"{path}: missing update marker for {spec.name}")
+            elif has_updated_slot and updated_marker not in text:
                 errors.append(f"{path}: update marker mismatch for {spec.name}")
             raw_url = (
                 f"{repository_identity.RAW_BASE_URL}/{spec.relative_path}"
