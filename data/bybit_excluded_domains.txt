@@ -17,6 +17,8 @@ bybit.tr,Bybit 土耳其独立地区服务；仅放入可选地区规则
 bybitgeorgia.ge,Bybit 格鲁吉亚独立地区服务；仅放入可选地区规则
 cloudflare.com,Cloudflare 共享服务根域
 cloudfront.net,CloudFront 共享 CDN 根域
+ffbbbdc6d3c353211fe2ba39c9f744cd.com,v2fly data/bybit 标注为 @telemetry 的统计埋点域（sc-datasink），不收录进核心规则
+ffe390afd658c19dcbf707e0597b846d.de,v2fly data/bybit 标注为 @telemetry 的 A/B 测试与统计域（sc-abtest），不收录进核心规则
 firebaseio.com,Firebase 共享服务根域
 google.com,Google 共享服务根域
 googleapis.com,Google API 共享根域

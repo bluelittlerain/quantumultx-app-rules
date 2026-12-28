@@ -152,11 +152,16 @@ class BybitSafeUpdateTests(unittest.TestCase):
 
 
 class BybitRepositoryDataTests(unittest.TestCase):
-    def test_wsot2022_is_in_repository_exclusions(self) -> None:
+    def test_historical_and_telemetry_domains_are_excluded(self) -> None:
         exclusions = utils.parse_exclusions(
             (ROOT / updater.CONFIG.excluded_relative).read_text(encoding="utf-8")
         )
-        self.assertIn("wsot2022.com", exclusions)
+        for domain in (
+            "wsot2022.com",
+            "ffbbbdc6d3c353211fe2ba39c9f744cd.com",
+            "ffe390afd658c19dcbf707e0597b846d.de",
+        ):
+            self.assertIn(domain, exclusions)
 
 
 if __name__ == "__main__":
